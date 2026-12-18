@@ -140,7 +140,7 @@ Behavior:
 
 - Checks IP and email rate limits.
 - Creates an unverified user and a confirmation token valid for 24 hours. Does not sign the user in.
-- Sends a confirmation email with `{APP_BASE_URL}/owners/confirm?token=...`.
+- Sends a confirmation email with `{APP_BASE_URL}/account/confirm?token=...`.
 - If the email already exists, returns `409` with `An account with this email already exists. Try signing in.` and sends no email.
 
 Success `201`:

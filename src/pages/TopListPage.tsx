@@ -392,7 +392,7 @@ export function TopListPage() {
                 See all worlds
                 <ArrowDown size={16} aria-hidden="true" />
               </a>
-              <Link to="/owners" className="btn btn-ghost">
+              <Link to="/account" className="btn btn-ghost">
                 <Plus size={16} strokeWidth={2.8} aria-hidden="true" />
                 List your server
               </Link>

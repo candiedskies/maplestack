@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Plus, X } from 'lucide-react';
 import { ERA_LABEL } from '../data/servers';
 import { toHttpUrl } from '../lib/format';
 import { ApiError } from '../lib/api';
-import type { ServerDraft, ServerEra } from '../types';
+import type { AccountServer, ServerDraft, ServerEra } from '../types';
 import { Modal } from './Modal';
 
 interface FormState {
@@ -99,13 +99,16 @@ interface SubmitServerModalProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (draft: ServerDraft) => Promise<void>;
+  editingServer?: AccountServer | null;
 }
 
 export function SubmitServerModal({
   open,
   onClose,
   onSubmit,
+  editingServer = null,
 }: SubmitServerModalProps) {
+  const editing = editingServer !== null;
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
@@ -113,12 +116,25 @@ export function SubmitServerModal({
 
   useEffect(() => {
     if (open) {
-      setForm(EMPTY_FORM);
+      setForm(
+        editingServer
+          ? {
+              name: editingServer.name,
+              website: editingServer.website,
+              version: editingServer.version,
+              era: editingServer.era,
+              rates: editingServer.rates ?? '',
+              description: editingServer.description,
+              tags: editingServer.tags.join(', '),
+              confirm: true,
+            }
+          : EMPTY_FORM,
+      );
       setErrors({});
       setSubmitting(false);
       setServerError(null);
     }
-  }, [open]);
+  }, [open, editingServer]);
 
   function setField<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm((previous) => ({ ...previous, [field]: value }));
@@ -152,7 +168,9 @@ export function SubmitServerModal({
       setServerError(
         error instanceof ApiError
           ? error.message
-          : 'Could not add the listing. Try again.',
+          : editing
+            ? 'Could not update the listing. Try again.'
+            : 'Could not add the listing. Try again.',
       );
     } finally {
       setSubmitting(false);
@@ -182,12 +200,17 @@ export function SubmitServerModal({
 
       <header className="submit-head">
         <div className="modal-chips">
-          <span className="cat-chip cat-client">Owner listing</span>
+          <span className="cat-chip cat-client">
+            {editing ? 'Edit listing' : 'Server listing'}
+          </span>
         </div>
-        <h2 id="submit-server-title">List your server</h2>
+        <h2 id="submit-server-title">
+          {editing ? 'Edit your listing' : 'List your server'}
+        </h2>
         <p>
-          Add a world to the top list. New listings go live at once and appear
-          on the public list.
+          {editing
+            ? 'Update this listing. Changes appear on the public top list at once.'
+            : 'Add a world to the top list. New listings go live at once and appear on the public list.'}
         </p>
       </header>
 
@@ -371,29 +394,33 @@ export function SubmitServerModal({
             </span>
           </div>
 
-          <div className="field full">
-            <label className="checkbox-row" htmlFor="server-confirm">
-              <input
-                id="server-confirm"
-                type="checkbox"
-                checked={form.confirm}
-                onChange={(event) => setField('confirm', event.target.checked)}
-                aria-invalid={Boolean(errors.confirm)}
-                aria-describedby={
-                  errors.confirm ? 'server-confirm-error' : undefined
-                }
-              />
-              <span>
-                I run this server or have permission to list it, and its
-                website is public. <span className="req">*</span>
-              </span>
-            </label>
-            {errors.confirm ? (
-              <span className="field-error" id="server-confirm-error">
-                {errors.confirm}
-              </span>
-            ) : null}
-          </div>
+          {editing ? null : (
+            <div className="field full">
+              <label className="checkbox-row" htmlFor="server-confirm">
+                <input
+                  id="server-confirm"
+                  type="checkbox"
+                  checked={form.confirm}
+                  onChange={(event) =>
+                    setField('confirm', event.target.checked)
+                  }
+                  aria-invalid={Boolean(errors.confirm)}
+                  aria-describedby={
+                    errors.confirm ? 'server-confirm-error' : undefined
+                  }
+                />
+                <span>
+                  I run this server or have permission to list it, and its
+                  website is public. <span className="req">*</span>
+                </span>
+              </label>
+              {errors.confirm ? (
+                <span className="field-error" id="server-confirm-error">
+                  {errors.confirm}
+                </span>
+              ) : null}
+            </div>
+          )}
         </div>
 
         <div className="submit-actions">
@@ -413,14 +440,25 @@ export function SubmitServerModal({
             aria-disabled={submitting ? 'true' : undefined}
             aria-busy={submitting ? 'true' : undefined}
           >
-            <Plus size={16} strokeWidth={2.8} aria-hidden="true" />
-            {submitting ? 'Adding…' : 'Add server'}
+            {editing ? (
+              <Check size={16} strokeWidth={2.8} aria-hidden="true" />
+            ) : (
+              <Plus size={16} strokeWidth={2.8} aria-hidden="true" />
+            )}
+            {submitting
+              ? editing
+                ? 'Saving…'
+                : 'Adding…'
+              : editing
+                ? 'Save changes'
+                : 'Add server'}
           </button>
         </div>
 
         <p className="form-footnote">
-          New listings go live at once. No game files or client downloads are
-          accepted here.
+          {editing
+            ? 'Changes appear on the public top list at once.'
+            : 'New listings go live at once. No game files or client downloads are accepted here.'}
         </p>
       </form>
     </Modal>

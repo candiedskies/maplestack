@@ -1,4 +1,4 @@
-/* Owner dashboard, auth and analytics */
+/* Account dashboard, auth and analytics */
 
 .owners-hero {
   padding-bottom: clamp(16px, 2.5vw, 26px);
@@ -410,8 +410,15 @@
 
 .owned-actions-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
+  gap: 8px;
   margin-top: 14px;
+}
+
+.mini-tag-hidden {
+  background: var(--orange-soft);
+  color: var(--orange-strong);
 }
 
 .owned-danger {

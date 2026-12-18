@@ -255,6 +255,6 @@ export const LAUNCH_STEPS: LaunchStep[] = [
     title: 'Harden, back up, launch',
     description:
       'Keep secrets out of config files, test database restores before you need them, respect every dependency license, and list your server when it is ready.',
-    links: [{ label: 'Open the owners page', to: '/owners' }],
+    links: [{ label: 'Open your account', to: '/account' }],
   },
 ];

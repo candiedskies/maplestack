@@ -639,7 +639,7 @@ export function ProjectsPage() {
               </p>
             </div>
             <div className="cta-actions">
-              <Link to="/owners" className="btn btn-primary">
+              <Link to="/account" className="btn btn-primary">
                 List your server
                 <ArrowUpRight size={17} aria-hidden="true" />
               </Link>

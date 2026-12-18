@@ -11,9 +11,10 @@ MapleStory and its assets belong to Nexon. MapleStack is not affiliated with or 
 | `/` | Projects | Browse 32 open MapleStory projects. Filter by category, language and search, sort, open detail modals, and optionally refresh GitHub stats in the browser. |
 | `/resources` | Resources | Browse 16 curated resources in 6 categories and track a 5-step launch path in local storage. |
 | `/toplist` | Top list | View ranked servers from the API. Search, filter by era, sort, vote once per server every 24 hours, and follow visit links. |
-| `/owners` | Owners | Register or sign in, add a server listing, edit owned listings through the API, view 7/30/90-day analytics, and remove custom listings. Task 5 replaces this page with `/account`. |
-| `/owners/confirm` | Email confirmation | Consumes a one-time confirmation link and signs the account in. |
-| `/owners/reset` | Password reset | Sets a new password from a one-time reset link and signs the account in. |
+| `/account` | Account | Register or sign in, add a server listing, edit owned listings, see hidden status, view 7/30/90-day analytics, and remove custom listings. |
+| `/account/confirm` | Email confirmation | Consumes a one-time confirmation link and signs the account in. |
+| `/account/reset` | Password reset | Sets a new password from a one-time reset link and signs the account in. |
+| `/owners`, `/owners/confirm`, `/owners/reset` | Redirects | Redirect to the matching `/account*` path and keep the query string, including `?token=...`. |
 | `*` | Redirect | Sends unknown routes to `/`. |
 
 ## Stack
@@ -131,7 +132,7 @@ Important production notes:
 │   ├── App.tsx           # Routes
 │   ├── main.tsx          # React entry and font imports
 │   ├── context/          # AccountContext with shared state and guest merge
-│   ├── pages/            # ProjectsPage, ResourcesPage, TopListPage, OwnersPage
+│   ├── pages/            # ProjectsPage, ResourcesPage, TopListPage, AccountPage
 │   ├── components/       # Layout, Modal, ProjectCard, ProjectModal, SubmitServerModal, VoteButton, ThemeToggle, Logo
 │   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds
 │   ├── lib/              # API client, formatting, storage, theme
@@ -160,7 +161,7 @@ Important production notes:
 - **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`.
 - **Resources:** 16 resources and 5 launch steps in `src/data/resources.ts`.
 - **Top list:** 9 starter servers in `src/data/servers.ts`. `openDatabase()` inserts them with `INSERT OR IGNORE`, so they appear in a fresh database. Changes to seed definitions do not update rows that already exist. Staff can hide any listing; hidden listings are left out of the public top list, view tracking, redirects and votes.
-- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add/remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` is mounted in the app; the Account page UI arrives in Task 5 and the saved/progress UI in Task 6.
+- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add/remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` feeds the Account page and header CTA; the saved/progress UI arrives in Task 6.
 - **Browser local storage keys:** `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`, `maplestack.saved.v1`.
 - **Theme boot:** `public/theme.js` sets the theme before React loads. `src/lib/theme.ts` uses the same storage key and colors.
 
@@ -190,6 +191,7 @@ Last verified on 2026-12-18:
 - `npm run typecheck` passed.
 - `npm run build` passed.
 - `npm test` passed (12 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, `ADMIN_EMAILS` parsing, account saved items, launch progress and guest merge.
+- Browser checks passed for `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirecting to `/account/confirm?token=bad` and keeping the token, and adding, editing and deleting a listing from My servers. The state-changing browser checks used a temporary database and `APP_ORIGINS` set to the preview origin.
 - Production CSP smoke check passed under `npm start`: the response header allows `https://api.github.com`, and the production bundle synced all 32 GitHub repos with 200 responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test also asserts the GitHub API source in `connect-src`.
 
 There are no frontend unit tests, end-to-end tests, lint script or format script.

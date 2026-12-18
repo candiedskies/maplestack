@@ -214,7 +214,7 @@ async function register(
 
 function extractToken(text: string, kind: 'confirm' | 'reset'): string {
   const match = text.match(
-    new RegExp(`/owners/${kind}\\?token=([A-Za-z0-9_-]+)`),
+    new RegExp(`/account/${kind}\\?token=([A-Za-z0-9_-]+)`),
   );
   assert.ok(match, `expected a ${kind} link in the email`);
   return match[1] ?? '';
@@ -229,7 +229,7 @@ function latestEmail(
     .reverse()
     .find(
       (message) =>
-        message.to === to && message.text.includes(`/owners/${kind}?token=`),
+        message.to === to && message.text.includes(`/account/${kind}?token=`),
     );
   assert.ok(mail, `expected an ${kind} email to ${to}`);
   return mail;
@@ -417,7 +417,7 @@ test('rate limits trust the rightmost forwarded address', async () => {
   }
 });
 
-test('owner accounts: email confirmation, login, logout and state guards', async () => {
+test('accounts: email confirmation, login, logout and state guards', async () => {
   const { app, sent, cleanup } = setupApp();
   try {
     const client = createClient(app, BASE, '198.51.100.21');
@@ -458,10 +458,10 @@ test('owner accounts: email confirmation, login, logout and state guards', async
 
     assert.equal(sent.length, 1);
     const confirmMail = latestEmail(sent, 'owner1@example.com', 'confirm');
-    assert.match(confirmMail.subject, /Confirm your MapleStack owner account/);
+    assert.match(confirmMail.subject, /Confirm your MapleStack account/);
     assert.match(
       confirmMail.text,
-      /http:\/\/localhost:3000\/owners\/confirm\?token=[A-Za-z0-9_-]{43}/,
+      /http:\/\/localhost:3000\/account\/confirm\?token=[A-Za-z0-9_-]{43}/,
     );
     assert.match(confirmMail.text, /works once and expires in 24 hours/);
     assert.match(confirmMail.html ?? '', /Confirm your email/);
@@ -1752,7 +1752,7 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
     assert.match(firstResetMail.subject, /Reset your MapleStack password/);
     assert.match(
       firstResetMail.text,
-      /http:\/\/localhost:3000\/owners\/reset\?token=[A-Za-z0-9_-]{43}/,
+      /http:\/\/localhost:3000\/account\/reset\?token=[A-Za-z0-9_-]{43}/,
     );
     assert.match(firstResetMail.text, /works once and expires in 1 hour/);
     const firstResetToken = extractToken(firstResetMail.text, 'reset');
@@ -2162,7 +2162,7 @@ test('production config and HTTPS cookie/origin protections', async () => {
       const confirmMail = latestEmail(prod.sent, 'prod@example.com', 'confirm');
       assert.match(
         confirmMail.text,
-        /https:\/\/maple\.example\/owners\/confirm\?token=[A-Za-z0-9_-]{43}/,
+        /https:\/\/maple\.example\/account\/confirm\?token=[A-Za-z0-9_-]{43}/,
       );
 
       const confirmed = await confirmEmailWithToken(

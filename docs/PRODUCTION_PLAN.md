@@ -187,12 +187,12 @@ Delete:
 
 ### Task 5: Replace Owners with Account
 - **Files:** `src/App.tsx`, `src/components/Layout.tsx`, `src/pages/OwnersPage.tsx` (replace with `AccountPage.tsx`), `src/components/SubmitServerModal.tsx`, `src/lib/api.ts`, `server/app.ts`, `server/api.test.ts`, `src/data/resources.ts`, `docs/API.md`.
-- [ ] Rename routes and email links to `/account`, `/account/confirm`, `/account/reset`. Add redirects from `/owners`, `/owners/confirm`, `/owners/reset` that keep `location.search`.
-- [ ] Update Layout nav, header CTA and footer. Use `AccountProvider` to show “Sign in” for guests and “My account” for signed-in users. Update Projects, Top list and Resources links from `/owners` to `/account`.
-- [ ] Replace “Server owners” / “Owner account” copy with “Account”. Keep sign-in, register, forgot, confirm and reset behavior. After sign-in or confirmation, refresh the account state and merge any guest saved data or progress.
-- [ ] Build `AccountPage` with My servers: list owned listings including hidden status, add a listing, edit a listing by reusing `SubmitServerModal` in edit mode, delete with confirmation, and open analytics for every owned listing. Staff moderation UI arrives with submissions in Task 7.
-- [ ] Update server tests that assert email links and callback paths. Add browser checks for `/account`, `/owners/confirm?token=bad` keeping its token, and adding, editing and deleting a listing.
-- [ ] Check: API tests, typecheck, build and browser checks pass.
+- [x] Rename routes and email links to `/account`, `/account/confirm`, `/account/reset`. Add redirects from `/owners`, `/owners/confirm`, `/owners/reset` that keep `location.search`.
+- [x] Update Layout nav, header CTA and footer. Use `AccountProvider` to show “Sign in” for guests and “My account” for signed-in users. Update Projects, Top list and Resources links from `/owners` to `/account`.
+- [x] Replace “Server owners” / “Owner account” copy with “Account”. Keep sign-in, register, forgot, confirm and reset behavior. After sign-in or confirmation, refresh the account state and merge any guest saved data or progress.
+- [x] Build `AccountPage` with My servers: list owned listings including hidden status, add a listing, edit a listing by reusing `SubmitServerModal` in edit mode, delete with confirmation, and open analytics for every owned listing. Staff moderation UI arrives with submissions in Task 7.
+- [x] Update server tests that assert email links and callback paths. Add browser checks for `/account`, `/owners/confirm?token=bad` keeping its token, and adding, editing and deleting a listing.
+- [x] Check: API tests, typecheck, build and browser checks pass.
 
 ## Phase 2 — Account value features
 

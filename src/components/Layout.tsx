@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { User } from 'lucide-react';
+import { useAccount } from '../context/AccountContext';
 import { REPO_SNAPSHOT_AT } from '../data/projects';
 import { formatDate } from '../lib/format';
 import { LogoMark } from './Logo';
@@ -10,10 +11,12 @@ const NAV_ITEMS = [
   { to: '/', label: 'Projects' },
   { to: '/resources', label: 'Resources' },
   { to: '/toplist', label: 'Top list' },
-  { to: '/owners', label: 'Owners' },
+  { to: '/account', label: 'Account' },
 ];
 
 function Header() {
+  const { user } = useAccount();
+
   return (
     <header className="site-header">
       <div className="header-inner">
@@ -41,9 +44,9 @@ function Header() {
 
         <div className="header-actions">
           <ThemeToggle />
-          <Link to="/owners" className="btn btn-primary btn-sm header-cta">
-            <Plus size={15} strokeWidth={2.8} aria-hidden="true" />
-            List your server
+          <Link to="/account" className="btn btn-primary btn-sm header-cta">
+            <User size={15} strokeWidth={2.4} aria-hidden="true" />
+            {user ? 'My account' : 'Sign in'}
           </Link>
         </div>
       </div>
@@ -74,7 +77,7 @@ function Footer() {
             <Link to="/">Projects</Link>
             <Link to="/resources">Resources</Link>
             <Link to="/toplist">Top list</Link>
-            <Link to="/owners">Server owners</Link>
+            <Link to="/account">Account</Link>
           </div>
 
           <div className="footer-col">

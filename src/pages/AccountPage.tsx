@@ -18,6 +18,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -25,11 +26,11 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { SubmitServerModal } from '../components/SubmitServerModal';
+import { useAccount } from '../context/AccountContext';
 import { api, ApiError } from '../lib/api';
 import { formatCompact, formatDate, formatNumber } from '../lib/format';
 import type {
   AccountServer,
-  AccountState,
   AnalyticsResponse,
   PublicServer,
   ServerDraft,
@@ -208,17 +209,14 @@ function AnalyticsPanel({
   );
 }
 
-export function OwnersPage() {
+export function AccountPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const isConfirmRoute = location.pathname === '/owners/confirm';
-  const isResetRoute = location.pathname === '/owners/reset';
+  const { user, servers, loading, refresh, applyLocal } = useAccount();
+  const isConfirmRoute = location.pathname === '/account/confirm';
+  const isResetRoute = location.pathname === '/account/reset';
   const linkToken =
     new URLSearchParams(location.search).get('token')?.trim() ?? '';
-
-  const [state, setState] = useState<AccountState | null>(null);
-  const [checking, setChecking] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
@@ -246,6 +244,9 @@ export function OwnersPage() {
 
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [editingServer, setEditingServer] = useState<AccountServer | null>(
+    null,
+  );
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -266,34 +267,6 @@ export function OwnersPage() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const checkSession = useCallback(async () => {
-    setChecking(true);
-    setLoadError(null);
-    try {
-      const next = await api.getAccountState();
-      setState(next);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setState(null);
-      } else {
-        setLoadError(
-          err instanceof ApiError
-            ? err.message
-            : 'Could not load your owner dashboard. Try again.',
-        );
-      }
-    } finally {
-      setChecking(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isConfirmRoute || isResetRoute) {
-      setChecking(false);
-      return;
-    }
-    void checkSession();
-  }, [checkSession, isConfirmRoute, isResetRoute]);
 
   useEffect(() => {
     if (!isConfirmRoute) {
@@ -313,9 +286,10 @@ export function OwnersPage() {
     void (async () => {
       try {
         await api.confirmEmail(linkToken);
-        setChecking(true);
+        await refresh();
+        await applyLocal().catch(() => undefined);
         showToast('Email confirmed. You are signed in.');
-        navigate('/owners', { replace: true });
+        navigate('/account', { replace: true });
       } catch (err) {
         setConfirmState('error');
         setConfirmError(
@@ -325,14 +299,7 @@ export function OwnersPage() {
         );
       }
     })();
-  }, [isConfirmRoute, linkToken, navigate, showToast]);
-
-  const reloadState = useCallback(async (): Promise<AccountState | null> => {
-    const next = await api.getAccountState();
-    setState(next);
-    setLoadError(null);
-    return next;
-  }, []);
+  }, [isConfirmRoute, linkToken, navigate, showToast, refresh, applyLocal]);
 
   const loadAnalytics = useCallback(
     async (serverId: string, days: DayRange) => {
@@ -348,7 +315,7 @@ export function OwnersPage() {
       } catch (err) {
         if (analyticsRequest.current !== requestId) return;
         if (err instanceof ApiError && err.status === 401) {
-          setState(null);
+          await refresh().catch(() => undefined);
           setAnalyticsId(null);
         }
         setAnalyticsError(
@@ -362,7 +329,7 @@ export function OwnersPage() {
         }
       }
     },
-    [],
+    [refresh],
   );
 
   function closeAnalytics() {
@@ -373,10 +340,13 @@ export function OwnersPage() {
     setAnalyticsLoading(false);
   }
 
-  function handleAuthFailure(err: unknown): boolean {
+  async function handleAuthFailure(err: unknown): Promise<boolean> {
     if (err instanceof ApiError && err.status === 401) {
-      setState(null);
+      await refresh().catch(() => undefined);
       closeAnalytics();
+      setSubmitOpen(false);
+      setEditingServer(null);
+      setConfirmDeleteId(null);
       return true;
     }
     return false;
@@ -443,8 +413,8 @@ export function OwnersPage() {
       }
       await api.login(cleanEmail, password);
       setPassword('');
-      const next = await api.getAccountState();
-      setState(next);
+      await refresh();
+      await applyLocal().catch(() => undefined);
       showToast('Signed in.');
     } catch (err) {
       if (err instanceof ApiError && err.code === 'email_unconfirmed') {
@@ -523,9 +493,10 @@ export function OwnersPage() {
       await api.resetPassword(linkToken, resetPasswordValue);
       setResetPasswordValue('');
       setResetConfirmValue('');
-      setChecking(true);
+      await refresh();
+      await applyLocal().catch(() => undefined);
       showToast('Password updated. You are signed in.');
-      navigate('/owners', { replace: true });
+      navigate('/account', { replace: true });
     } catch (err) {
       setResetError({
         text:
@@ -544,9 +515,10 @@ export function OwnersPage() {
     setBusyAction('logout');
     try {
       await api.logout();
-      setState(null);
+      await refresh();
       closeAnalytics();
       setSubmitOpen(false);
+      setEditingServer(null);
       setConfirmDeleteId(null);
       setAuthMode('login');
       setEmail('');
@@ -566,18 +538,26 @@ export function OwnersPage() {
     }
   }
 
-  async function handleAddListing(draft: ServerDraft) {
+  async function handleSaveListing(draft: ServerDraft) {
+    const editing = editingServer;
     let server: PublicServer;
     try {
-      server = await api.addServer(draft);
+      server = editing
+        ? await api.updateServer(editing.id, draft)
+        : await api.addServer(draft);
     } catch (err) {
-      handleAuthFailure(err);
+      await handleAuthFailure(err);
       throw err;
     }
     setSubmitOpen(false);
+    setEditingServer(null);
     closeAnalytics();
-    await reloadState().catch(() => undefined);
-    showToast(`${server.name} was added and is live on the top list.`);
+    await refresh().catch(() => undefined);
+    showToast(
+      editing
+        ? `${server.name} was updated.`
+        : `${server.name} was added and is live on the top list.`,
+    );
   }
 
   async function handleDelete(serverId: string) {
@@ -587,10 +567,10 @@ export function OwnersPage() {
       await api.deleteServer(serverId);
       setConfirmDeleteId(null);
       if (analyticsId === serverId) closeAnalytics();
-      await reloadState();
+      await refresh();
       showToast('Listing removed.');
     } catch (err) {
-      if (!handleAuthFailure(err)) {
+      if (!(await handleAuthFailure(err))) {
         showToast(
           err instanceof ApiError
             ? err.message
@@ -600,6 +580,23 @@ export function OwnersPage() {
     } finally {
       setBusyAction(null);
     }
+  }
+
+  function openAddModal() {
+    if (busyAction) return;
+    setEditingServer(null);
+    setSubmitOpen(true);
+  }
+
+  function openEditModal(server: AccountServer) {
+    if (busyAction) return;
+    setEditingServer(server);
+    setSubmitOpen(true);
+  }
+
+  function closeSubmitModal() {
+    setSubmitOpen(false);
+    setEditingServer(null);
   }
 
   function toggleAnalytics(server: AccountServer) {
@@ -628,7 +625,7 @@ export function OwnersPage() {
           <div>
             <span className="eyebrow-pill">
               <ShieldCheck size={14} aria-hidden="true" />
-              Owner dashboard
+              Account
             </span>
             <h1>
               List your world.{' '}
@@ -686,7 +683,7 @@ export function OwnersPage() {
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          onClick={() => navigate('/owners', { replace: true })}
+                          onClick={() => navigate('/account', { replace: true })}
                         >
                           <ArrowLeft size={15} aria-hidden="true" />
                           Back to sign in
@@ -799,7 +796,7 @@ export function OwnersPage() {
                       type="button"
                       className="text-btn"
                       onClick={() => {
-                        if (!resetBusy) navigate('/owners', { replace: true });
+                        if (!resetBusy) navigate('/account', { replace: true });
                       }}
                       aria-disabled={resetBusy ? 'true' : undefined}
                     >
@@ -810,24 +807,12 @@ export function OwnersPage() {
                 </form>
               </section>
             </div>
-          ) : checking ? (
+          ) : loading ? (
             <div className="table-state" role="status">
               <Loader2 size={20} className="spin" aria-hidden="true" />
-              <p>Checking your session…</p>
+              <p>Checking your account…</p>
             </div>
-          ) : loadError ? (
-            <div className="table-state table-state-error" role="alert">
-              <h3>Could not load the owner dashboard.</h3>
-              <p>{loadError}</p>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => void checkSession()}
-              >
-                Try again
-              </button>
-            </div>
-          ) : !state ? (
+          ) : !user ? (
             awaitingEmail ? (
               <div className="auth-shell">
                 <section className="auth-card" aria-labelledby="check-email-title">
@@ -901,12 +886,12 @@ export function OwnersPage() {
               <div className="auth-shell">
               <section className="auth-card" aria-labelledby="auth-title">
                 <header className="auth-head">
-                  <span className="eyebrow">Server owners</span>
+                  <span className="eyebrow">Account</span>
                   <h2 id="auth-title">
                     {authMode === 'login'
-                      ? 'Sign in to your dashboard'
+                      ? 'Sign in to your account'
                       : authMode === 'register'
-                        ? 'Create an owner account'
+                        ? 'Create an account'
                         : 'Forgot your password?'}
                   </h2>
                   <p>
@@ -1107,20 +1092,18 @@ export function OwnersPage() {
               <div className="owner-bar">
                 <div className="owner-who">
                   <span className="owner-avatar" aria-hidden="true">
-                    {state.user.email.charAt(0).toUpperCase()}
+                    {user.email.charAt(0).toUpperCase()}
                   </span>
                   <div>
-                    <strong>{state.user.email}</strong>
-                    <span>Owner account</span>
+                    <strong>{user.email}</strong>
+                    <span>Account</span>
                   </div>
                 </div>
                 <div className="owner-bar-actions">
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      if (!busyAction) setSubmitOpen(true);
-                    }}
+                    onClick={openAddModal}
                     aria-disabled={busyAction ? 'true' : undefined}
                   >
                     <Plus size={15} strokeWidth={2.8} aria-hidden="true" />
@@ -1146,25 +1129,25 @@ export function OwnersPage() {
               <section className="owner-section" aria-labelledby="owned-title">
                 <div className="owner-section-head">
                   <div>
-                    <span className="eyebrow">Your listings</span>
+                    <span className="eyebrow">My servers</span>
                     <h2 id="owned-title" className="section-title">
-                      Owned worlds.
+                      Your worlds.
                     </h2>
                   </div>
                   <p className="section-lede">
-                    New listings go live at once. Analytics are available for
-                    every listing.
+                    New listings go live at once. You can edit and remove your
+                    own listings and see analytics for every listing.
                   </p>
                 </div>
 
-                {state.servers.length === 0 ? (
+                {servers.length === 0 ? (
                   <div className="empty-state owner-empty">
                     <h3>No listings yet.</h3>
                     <p>Add your server with the button above.</p>
                   </div>
                 ) : (
                   <div className="owned-list">
-                    {state.servers.map((server) => {
+                    {servers.map((server) => {
                       const analyticsOpen = analyticsId === server.id;
                       const deleteBusy = busyAction === `delete-${server.id}`;
                       const visitHref = `/api/go/${encodeURIComponent(server.id)}`;
@@ -1177,6 +1160,11 @@ export function OwnersPage() {
                               {server.isCustom ? (
                                 <span className="mini-tag">Custom listing</span>
                               ) : null}
+                              {server.hidden ? (
+                                <span className="mini-tag mini-tag-hidden">
+                                  Hidden by staff
+                                </span>
+                              ) : null}
                             </div>
                             <div className="owned-meta">
                               <span>{server.version}</span>
@@ -1184,22 +1172,37 @@ export function OwnersPage() {
                               <span>{eraShort(server.era)}</span>
                               <span aria-hidden="true">·</span>
                               <span>{formatCompact(server.votes)} votes</span>
-                              <span aria-hidden="true">·</span>
-                              <a
-                                href={visitHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-link"
-                              >
-                                Visit site
-                                <ExternalLink size={12} aria-hidden="true" />
-                              </a>
+                              {server.hidden ? null : (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <a
+                                    href={visitHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-link"
+                                  >
+                                    Visit site
+                                    <ExternalLink size={12} aria-hidden="true" />
+                                  </a>
+                                </>
+                              )}
                             </div>
                           </div>
 
                           <p className="owned-desc">{server.description}</p>
 
                           <div className="owned-actions-row">
+                            {server.isCustom ? (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => openEditModal(server)}
+                                aria-disabled={busyAction ? 'true' : undefined}
+                              >
+                                <Pencil size={14} aria-hidden="true" />
+                                Edit listing
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
@@ -1305,11 +1308,12 @@ export function OwnersPage() {
         </div>
       </section>
 
-      {state ? (
+      {user ? (
         <SubmitServerModal
           open={submitOpen}
-          onClose={() => setSubmitOpen(false)}
-          onSubmit={handleAddListing}
+          editingServer={editingServer}
+          onClose={closeSubmitModal}
+          onSubmit={handleSaveListing}
         />
       ) : null}
 

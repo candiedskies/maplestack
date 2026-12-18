@@ -106,7 +106,7 @@ export interface ServerListing {
   isCustom?: boolean;
 }
 
-/* Public API and owner dashboard types */
+/* Public API and account dashboard types */
 
 export interface PublicServer {
   id: string;

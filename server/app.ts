@@ -355,22 +355,22 @@ export function createApp(
   }
 
   function confirmationEmail(email: string, token: string): EmailMessage {
-    const link = `${config.appBaseUrl}/owners/confirm?token=${encodeURIComponent(token)}`;
+    const link = `${config.appBaseUrl}/account/confirm?token=${encodeURIComponent(token)}`;
     return {
       to: email,
-      subject: 'Confirm your MapleStack owner account',
-      text: `Confirm your email address for MapleStack owner tools:\n\n${link}\n\nThis link works once and expires in 24 hours.\nIf you did not create this account, ignore this email.\n\nMapleStack`,
-      html: `<p>Confirm your email address for MapleStack owner tools:</p><p><a href="${escapeHtml(link)}">Confirm your email</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 24 hours. If you did not create this account, ignore this email.</p><p>MapleStack</p>`,
+      subject: 'Confirm your MapleStack account',
+      text: `Confirm your email address for your MapleStack account:\n\n${link}\n\nThis link works once and expires in 24 hours.\nIf you did not create this account, ignore this email.\n\nMapleStack`,
+      html: `<p>Confirm your email address for your MapleStack account:</p><p><a href="${escapeHtml(link)}">Confirm your email</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 24 hours. If you did not create this account, ignore this email.</p><p>MapleStack</p>`,
     };
   }
 
   function passwordResetEmail(email: string, token: string): EmailMessage {
-    const link = `${config.appBaseUrl}/owners/reset?token=${encodeURIComponent(token)}`;
+    const link = `${config.appBaseUrl}/account/reset?token=${encodeURIComponent(token)}`;
     return {
       to: email,
       subject: 'Reset your MapleStack password',
-      text: `We received a request to reset your MapleStack owner password:\n\n${link}\n\nThis link works once and expires in 1 hour.\nIf you did not ask for this, ignore this email. Your password will stay the same.\n\nMapleStack`,
-      html: `<p>We received a request to reset your MapleStack owner password:</p><p><a href="${escapeHtml(link)}">Reset your password</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Your password will stay the same.</p><p>MapleStack</p>`,
+      text: `We received a request to reset your MapleStack password:\n\n${link}\n\nThis link works once and expires in 1 hour.\nIf you did not ask for this, ignore this email. Your password will stay the same.\n\nMapleStack`,
+      html: `<p>We received a request to reset your MapleStack password:</p><p><a href="${escapeHtml(link)}">Reset your password</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Your password will stay the same.</p><p>MapleStack</p>`,
     };
   }
 
@@ -647,7 +647,7 @@ export function createApp(
   });
 
   /* ---------------------------------------------------------------- */
-  /* Owner accounts                                                   */
+  /* Account auth                                                     */
   /* ---------------------------------------------------------------- */
 
   app.post('/api/auth/register', async (c) => {

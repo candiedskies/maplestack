@@ -12,13 +12,13 @@ npm run build
 npm test
 ```
 
-Results after Task 4: typecheck passed, build passed, 12 API tests passed with 0 failures. `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` declares Node `>=24` in `engines`.
+Results after Task 5: typecheck passed, build passed, 12 API tests passed with 0 failures. Browser checks passed for the Account routes and add/edit/delete listing flow. `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` declares Node `>=24` in `engines`.
 
 Production CSP smoke check (2026-12-18): after adding `https://api.github.com` to `connectSrc`, `npm run build` and `npm test` passed again. `npm start` served `connect-src 'self' https://api.github.com`; the production bundle loaded and **Sync GitHub** synced all 32 repos with `200` responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test asserts this `connect-src` allowlist.
 
 State at handoff:
 
-- Baseline commit `7d45519` (`chore: record pre-Phase 1 baseline`) records all app files and docs. Phase 1 Tasks 1–4 are complete and committed on this branch; check `git log --oneline` for the latest Task 4 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. Check `git status` before changes.
+- Baseline commit `7d45519` (`chore: record pre-Phase 1 baseline`) records all app files and docs. Phase 1 Tasks 1–5 are complete and committed on this branch; check `git log --oneline` for the latest Task 5 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. Check `git status` before changes.
 - No push or deploy was made. Ask the user before a push, deploy or destructive data change. Commits for approved plan tasks are allowed.
 - `data/` is gitignored and was left clean of test accounts: `users`, `sessions`, `auth_tokens`, `votes` and `voter_totals` have 0 rows; `servers` has 9 seed rows; `claims` was dropped and `hidden_at` exists. A fresh database re-seeds the 9 starter servers automatically.
 - Do not copy `data/.dev-secret` or a real database when exporting the project unless the user explicitly wants to migrate data.
@@ -46,7 +46,7 @@ State at handoff:
 ### Backend (`server/`)
 
 - `index.ts` — starts the Hono app with `@hono/node-server`, logs the dev email hint, handles `SIGINT`/`SIGTERM` with graceful shutdown and an 8-second exit timer.
-- `app.ts` — all routes and middleware. Public top list, voting, view tracking, redirect tracking, account routes (`/api/account/*`), staff moderation routes (`/api/admin/*`), auth tokens, listings, owner edit/delete, analytics, hidden listing filtering and staff visibility control. `createApp(config, options)` accepts an injected `mailer` for tests.
+- `app.ts` — all routes and middleware. Public top list, voting, view tracking, redirect tracking, account routes (`/api/account/*`), staff moderation routes (`/api/admin/*`), auth tokens, listings, owner edit/delete, analytics, hidden listing filtering and staff visibility control. Emails link to `/account/confirm?token=...` and `/account/reset?token=...`. `createApp(config, options)` accepts an injected `mailer` for tests.
 - `config.ts` — reads and validates environment values. Production requires `APP_SECRET` (>= 32 chars), HTTPS `APP_BASE_URL` origin, `RESEND_API_KEY`, `EMAIL_FROM`. Parses `ADMIN_EMAILS` in development and production: trims, lowercases, deduplicates, validates each address and fails startup on invalid values. Exports `isAdminEmail(email, config)`. Production sets `serveFrontend`, `secureCookies`, and `__Host-` cookie names.
 - `db.ts` — SQLite schema (including `saved_items`, `launch_progress` and `submissions`), WAL/foreign keys/busy timeout, seed insert, pruning, legacy migration (rebuilds old `servers` tables without `verified`, drops `claims`, adds `hidden_at`), and row mapping (`rowToPublicServer`, `rowToAccountServer`).
 - `security.ts` — Argon2 hashing, SHA-256 session token hashes, signed voter cookie, HMAC IP/email fingerprints, origin check, in-memory rate-limit buckets.
@@ -56,14 +56,14 @@ State at handoff:
 
 ### Frontend (`src/`)
 
-- `App.tsx` — wraps the routes in `AccountProvider`; routes: `/`, `/resources`, `/toplist`, `/owners`, `/owners/confirm`, `/owners/reset`; unknown paths redirect to `/`.
+- `App.tsx` — wraps the routes in `AccountProvider`; routes: `/`, `/resources`, `/toplist`, `/account`, `/account/confirm`, `/account/reset`; `/owners` and `/owners/*` redirect to the matching `/account*` path and keep the query string and hash; unknown paths redirect to `/`.
 - `context/AccountContext.tsx` — shared account state and guest saved/progress storage. Loads `/api/account/state`; `401` means guest, not an error. Exposes `user`, `servers`, `saved`, `progress`, `submissions`, `isAdmin`, `loading`, `refresh`, `saveItem`, `removeItem`, `setStep`, `clearStep` and `applyLocal`. Guest keys are `maplestack.saved.v1` (`{ projects, resources }`) and `maplestack.launchPath.v1` (string array). `applyLocal` merges guest values through `/api/account/merge` and clears guest keys only after success.
-- `components/Layout.tsx` — header, navigation, theme toggle, footer; scrolls to top on path change.
+- `components/Layout.tsx` — header, navigation, theme toggle, footer; scrolls to top on path change. Nav and footer say “Account”; the header CTA shows “Sign in” for guests and “My account” for signed-in users from `useAccount()`.
 - `pages/ProjectsPage.tsx` — local project list (`src/data/projects.ts` + `repoStats.json`), filters/sort/search, 12-card pages, client-side GitHub sync cached in local storage, project modal.
 - `pages/ResourcesPage.tsx` — resources and launch path from `src/data/resources.ts`; launch progress saved in local storage until Task 6 connects the UI to `AccountContext`.
 - `pages/TopListPage.tsx` — fetches `/api/toplist`, tracks views once, renders podium when no controls are active, ranks list rows, handles voting, cooldown timers and toasts.
-- `pages/OwnersPage.tsx` — all account auth screens (`checking`, sign in, register, forgot password, check email, confirmation, reset) and dashboard (owned listings via `state.servers`, analytics panel, delete confirmation, submit modal, toast). Claim and DNS verification UI were removed in Task 2. Task 5 replaces this page with `/account`.
-- `components/SubmitServerModal.tsx` — client-side validation of listing fields and confirmation checkbox; keeps the first 4 tags without rejecting extra tags; calls `onSubmit` from `OwnersPage`.
+- `pages/AccountPage.tsx` — all account auth screens (loading, sign in, register, forgot password, check email, confirmation, reset) and My servers dashboard (owned listings from `AccountContext`, hidden status, edit/add via `SubmitServerModal`, analytics panel, delete confirmation, toast). Sign-in, confirmation and reset refresh account state and call `applyLocal()` to merge guest saved data/progress. Claim and DNS verification UI were removed in Task 2.
+- `components/SubmitServerModal.tsx` — client-side validation of listing fields and confirmation checkbox; keeps the first 4 tags without rejecting extra tags; supports add and edit mode (`editingServer`) and calls `onSubmit` from `AccountPage`.
 - `components/VoteButton.tsx` — voted/cooling state with `aria-disabled="true"`, and busy state (`Voting…`).
 - `components/Modal.tsx` — portal to `document.body`, focus on open, `Escape` close, Tab focus trap, body scroll lock, focus restore.
 - `components/ProjectCard.tsx`, `components/ProjectModal.tsx`, `components/Logo.tsx`, `components/ThemeToggle.tsx`.
@@ -106,12 +106,13 @@ State at handoff:
 
 ### Frontend behavior
 
-- **Toasts must portal to `document.body`.** `.page` runs `pageIn` with a `translateY` transform for 0.35 seconds. A `position: fixed` toast inside `.page` is anchored to the animated page, not the viewport, and jumps. Keep `createPortal(..., document.body)` in `TopListPage.tsx` and `OwnersPage.tsx`. Modal already portals to `document.body`.
+- **Toasts must portal to `document.body`.** `.page` runs `pageIn` with a `translateY` transform for 0.35 seconds. A `position: fixed` toast inside `.page` is anchored to the animated page, not the viewport, and jumps. Keep `createPortal(..., document.body)` in `TopListPage.tsx` and `AccountPage.tsx`. Modal already portals to `document.body`.
 - `.toast` in `modals.css` uses `width: max-content`, `max-width: min(560px, calc(100% - 28px))`, `overflow-wrap: anywhere`. Keep the viewport clamp and wrapping so narrow screens keep 14 px side margins and long text wraps inside the box.
 - Busy buttons use `aria-disabled="true"` plus a guard in the click handler instead of native `disabled`, so focus stays put and layout does not shift. The busy vote button is not `.voted`, so `.btn[aria-disabled='true']:not(.voted)` dims it and shows `not-allowed`. Voted buttons use `.voted` and stay visually unchanged when clicked during cooldown (the handler shows a toast).
 - `VoteButton` shows a countdown when cooling. `TopListPage` refreshes the list after a `429` vote error so stale cooldown state is corrected.
-- Auth confirmation and reset routes share `OwnersPage` via `location.pathname` and `?token=`. Confirmation is attempted once per link; leaving the route resets the guard for browser Back.
-- `OwnersPage` uses request IDs in `analyticsRequest` to ignore stale analytics responses. Keep this when adding range changes or retries.
+- Auth confirmation and reset routes share `AccountPage` via `location.pathname` and `?token=`. Confirmation is attempted once per link; leaving the route resets the guard for browser Back. Old `/owners/confirm?token=...` and `/owners/reset?token=...` URLs redirect to the matching `/account*` path and must keep the query string.
+- `AccountPage` uses request IDs in `analyticsRequest` to ignore stale analytics responses. Keep this when adding range changes or retries.
+- Route and email copy says “account”, not “owner account”, except where it refers to a server listing owner. Keep `/account`, `/account/confirm` and `/account/reset` as the canonical paths.
 - Account guest keys use `maplestack.saved.v1` and `maplestack.launchPath.v1`. On sign-in, call `refresh()` then `applyLocal()`; `applyLocal` clears guest keys only after the merge succeeds. Do not clear guest keys before a successful merge.
 - API calls in components go through `src/lib/api.ts`. Do not scatter raw fetch URLs in components (the GitHub API sync in `ProjectsPage` is the one deliberate external fetch).
 - Local storage keys are versioned: `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`, `maplestack.saved.v1`. `public/theme.js` and `src/lib/theme.ts` must agree on the theme key and meta colors (`#FBF2DE` light, `#101a17` dark).
@@ -144,7 +145,7 @@ Tables in `server/db.ts`: `users`, `sessions`, `auth_tokens`, `servers`, `votes`
 3. **No frontend tests, E2E tests, lint or format script.** Only API tests exist. If you touch complex UI state, consider adding a focused test or document manual checks.
 4. **Rate limits are per process and in memory.** A multi-replica deployment needs a shared store or sticky routing.
 5. **`.env` files are not loaded automatically.** Use host environment settings or export values before starting. If you add `.env` loading, do not change production fail-fast behavior silently.
-6. **Account UI is still in progress.** Saved items, launch progress, `/api/account/merge` and `AccountProvider` exist, but the Account page arrives in Task 5 and the saved/progress UI in Task 6. Listing edit and staff moderation APIs exist; Task 5 adds the Account page with edit and hidden status, and Task 7 adds staff moderation UI. The old `/owners` page still works through the renamed `/api/account/*` API.
+6. **Account UI is still in progress.** The `/account` page supports auth, My servers, hidden status, edit and delete listings; saved items and launch progress UI arrive in Task 6, and submissions with staff moderation UI arrive in Task 7. The old `/owners*` URLs redirect to `/account*`.
 7. **Minor dependency cleanup candidate:** `package.json` lists `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/dm-sans`, but `src/main.tsx` imports only Fredoka, Nunito, Pixelify Sans and JetBrains Mono. Confirm nothing else uses them before removing.
 
 ## Export checklist
@@ -159,8 +160,8 @@ Copy the source and config files, not generated or secret files:
 ## Recent handoff summary
 
 - MapleStory restyle and CSS cleanup are complete: 8 stylesheets, one source of truth, `maple.css` removed, owner media queries moved to `responsive.css`.
-- Phase 1 Tasks 1–4 are complete: CI and Node engine requirement, removal of DNS verification/claims/Verified badge with old-schema migration, listing edit and staff moderation APIs, `/api/owner/*` to `/api/account/*` rename, hidden listing filtering, `ADMIN_EMAILS` config validation, account saved items/progress/merge routes and the shared `AccountProvider` with guest merge storage.
-- Account screens still include email confirmation, password reset, analytics and clean error/loading states. Top-list toasts portal to `document.body`; toast width/wrapping and busy vote styling were fixed and measured in the browser earlier.
-- Docs were updated after Task 3. Full API and behavior details are in [docs/API.md](docs/API.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
+- Phase 1 Tasks 1–5 are complete: CI and Node engine requirement, removal of DNS verification/claims/Verified badge with old-schema migration, listing edit and staff moderation APIs, `/api/owner/*` to `/api/account/*` rename, hidden listing filtering, `ADMIN_EMAILS` config validation, account saved items/progress/merge routes, the shared `AccountProvider` with guest merge storage, and the Account page with `/account*` routes, redirects, listing edit/delete UI and edit-mode listing modal.
+- Account screens still include email confirmation, password reset, analytics and clean error/loading states. Top-list toasts portal to `document.body`; toast width/wrapping and busy vote styling were fixed and measured in the browser earlier. Browser checks passed after Task 5 for `/account`, old `/owners` redirects with tokens, and add/edit/delete listing flows.
+- Docs were updated after Task 5. Full API and behavior details are in [docs/API.md](docs/API.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
 - Production CSP now allows only `'self'` and `https://api.github.com` in `connect-src`; the GitHub sync was smoke-tested under `npm start` with all 32 repos returning `200`, and the production API test covers the allowlist.
 - Full API and behavior details are in [docs/API.md](docs/API.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
