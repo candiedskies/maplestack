@@ -12,9 +12,10 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Production build | Passed (`npm run build`) |
 | API tests | Passed (`npm test`): 8 tests, 0 failures |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
-| Git | Current app files are untracked. Existing commits: `10a3e4c Import cloud project files`, `9750b53 Initial cloud project`. No commit or push was made in this pass. |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Task 1 adds CI and the Node engine rule in the next commit. Earlier commits: `10a3e4c Import cloud project files`, `9750b53 Initial cloud project`. No push or deploy was made. |
+| CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
 | Local database | `data/maplestack.db` (gitignored): 9 seed servers, 9 `daily_stats` rows, 27 `view_seen` rows from smoke checks; 0 users, sessions, auth tokens, claims, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` exist and were updated after the CSP fix. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` exist and are current for Phase 1 Task 1. |
 
 ## What was verified in code review
 

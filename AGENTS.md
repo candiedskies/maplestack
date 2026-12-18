@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Working guide for coding agents who take over MapleStack. Read this file, [README.md](README.md), [docs/HANDOFF.md](docs/HANDOFF.md) and [docs/API.md](docs/API.md) before you change code.
+Working guide for coding agents who take over MapleStack. Read this file, [README.md](README.md), [docs/HANDOFF.md](docs/HANDOFF.md), [docs/API.md](docs/API.md) and [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) before you change code.
 
 ## Verified baseline (2026-12-18)
 
@@ -12,14 +12,14 @@ npm run build
 npm test
 ```
 
-Results: typecheck passed, build passed, 8 API tests passed with 0 failures.
+Results: typecheck passed, build passed, 8 API tests passed with 0 failures. `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` declares Node `>=24` in `engines`.
 
 Production CSP smoke check (2026-12-18): after adding `https://api.github.com` to `connectSrc`, `npm run build` and `npm test` passed again. `npm start` served `connect-src 'self' https://api.github.com`; the production bundle loaded and **Sync GitHub** synced all 32 repos with `200` responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test asserts this `connect-src` allowlist.
 
 State at handoff:
 
-- All current app files were untracked in git during this pass. Existing history is `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. Do not assume the working tree is clean.
-- No commit, push or deploy was made during the documentation pass. Ask the user before any commit, push, deploy or destructive data change.
+- Baseline commit `7d45519` (`chore: record pre-Phase 1 baseline`) records all app files and docs. Phase 1 Task 1 added CI and the Node engine rule in the next commit. Earlier commits are `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. Check `git status` before changes.
+- No push or deploy was made. Ask the user before a push, deploy or destructive data change. Commits for approved plan tasks are allowed.
 - `data/` is gitignored and was left clean of test accounts: `users`, `sessions`, `auth_tokens`, `claims`, `votes` and `voter_totals` had 0 rows; `servers` had 9 seed rows; `daily_stats` had 9 rows; `view_seen` had 27 rows. A fresh database re-seeds the 9 starter servers automatically.
 - Do not copy `data/.dev-secret` or a real database when exporting the project unless the user explicitly wants to migrate data.
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, React Router 7, Vite 8, TypeScript, Hono 5, Node 24, `node:sqlite`, zod, Resend, Playwright for browser tests.
 
-**Baseline (2026-12-18):** `npm run typecheck`, `npm run build` and `npm test` (8/8) pass. `npm audit --omit=dev` finds 0 vulnerabilities. All application files are untracked in git. The local database has 9 seed servers and no users, claims or votes.
+**Baseline (2026-12-18):** `npm run typecheck`, `npm run build` and `npm test` (8/8) pass. `npm audit --omit=dev` finds 0 vulnerabilities. The baseline commit `7d45519` records all application files and docs. Task 1 adds CI and the Node engine rule. The local database has 9 seed servers and no users, claims or votes.
 
 **Spec:** The approved product decisions below replace the earlier production plan.
 
@@ -153,10 +153,10 @@ Delete:
 ## Phase 1 — Account and listing model
 
 ### Task 1: Protect the baseline
-- [ ] Commit the current working tree as the pre-change baseline on the working branch. Do not include `data/`, `dist/` or `node_modules/`.
-- [ ] Add `"engines": { "node": ">=24" }` to `package.json`.
-- [ ] Add `.github/workflows/ci.yml` that runs on push and pull request: `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, `npm audit --omit=dev`.
-- [ ] Check: `npm ci && npm run typecheck && npm run build && npm test` passes; `git status` is clean after the commit.
+- [x] Commit the current working tree as the pre-change baseline on the working branch. Do not include `data/`, `dist/` or `node_modules/`.
+- [x] Add `"engines": { "node": ">=24" }` to `package.json`.
+- [x] Add `.github/workflows/ci.yml` that runs on push and pull request: `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, `npm audit --omit=dev`.
+- [x] Check: `npm ci && npm run typecheck && npm run build && npm test` passes; `git status` is clean after the commit.
 
 ### Task 2: Remove DNS verification, claims and the public Verified badge
 - **Files:** `server/verify.ts` (delete), `server/app.ts`, `server/db.ts`, `src/types.ts`, `src/data/servers.ts`, `src/components/SubmitServerModal.tsx`, `src/pages/OwnersPage.tsx`, `src/pages/TopListPage.tsx`, `src/styles/owners.css`, `src/styles/toplist.css`, `src/styles/dark.css`, `server/api.test.ts`.

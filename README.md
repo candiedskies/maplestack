@@ -25,8 +25,8 @@ MapleStory and its assets belong to Nexon. MapleStack is not affiliated with or 
 
 ## Requirements
 
-- Node.js 24 or newer. Verified with Node `v24.22.1` and npm `11.19.1`.
-- Node runs the TypeScript server files directly and uses the built-in `node:sqlite` module. There is no `engines` field in `package.json`.
+- Node.js 24 or newer. Verified with Node `v24.22.1` and npm `11.19.1`. `package.json` declares this with `engines`.
+- Node runs the TypeScript server files directly and uses the built-in `node:sqlite` module.
 
 ## Start locally
 
@@ -179,6 +179,8 @@ npm test
 ```
 
 The suite uses temporary databases, a fake mailer and a fake DNS resolver. It does not touch `data/maplestack.db` or call real network services.
+
+GitHub Actions runs the same checks on pushes and pull requests: `npm ci`, `npm run typecheck`, `npm run build`, `npm test` and `npm audit --omit=dev`.
 
 Last verified on 2026-12-18:
 

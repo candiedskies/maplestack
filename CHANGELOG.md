@@ -2,6 +2,14 @@
 
 All notable changes to MapleStack are recorded here. The project version is `0.1.0`. Earlier work was not tracked in a changelog file; this record starts with the completed application state on 2026-12-18.
 
+## [Unreleased]
+
+### Added
+
+- **Production plan:** `docs/PRODUCTION_PLAN.md` records the approved Account redesign, no-DNS listing model, task order and servers table migration.
+- **CI and runtime guard:** `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` declares Node `>=24` in `engines`.
+- **Baseline history:** `7d45519` records the application and docs before Phase 1 changes.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
