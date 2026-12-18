@@ -113,19 +113,6 @@ function slugifyServer(name: string): string {
   return slug || 'server';
 }
 
-function dedupeTags(tags: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of tags) {
-    const tag = raw.trim();
-    const key = tag.toLowerCase();
-    if (!tag || seen.has(key)) continue;
-    seen.add(key);
-    result.push(tag);
-  }
-  return result.slice(0, 4);
-}
-
 function buildDayList(days: number, now: number): string[] {
   const date = new Date(now);
   const todayUtc = Date.UTC(
@@ -959,7 +946,6 @@ export function createApp(
 
     const now = Date.now();
     const year = new Date(now).getUTCFullYear();
-    const tags = dedupeTags(data.tags);
     let newId = '';
     let duplicate = false;
 
@@ -1003,7 +989,7 @@ export function createApp(
         data.era,
         data.rates ? data.rates : null,
         data.description,
-        JSON.stringify(tags),
+        JSON.stringify(data.tags),
         String(year),
         year,
         coverForName(data.name),
@@ -1051,11 +1037,11 @@ export function createApp(
     const user = c.get('user');
     const server = findServer(c.req.param('id'));
     if (!server) return c.json({ error: 'Listing not found.' }, 404);
-    if (server.owner_user_id !== user.id) {
-      return c.json({ error: 'You do not have access to this listing.' }, 403);
-    }
     if (Number(server.is_seed) === 1) {
       return c.json({ error: 'Seed listings are managed by staff.' }, 400);
+    }
+    if (server.owner_user_id !== user.id) {
+      return c.json({ error: 'You do not have access to this listing.' }, 403);
     }
 
     const body = await readJson(c, listingSchema);
@@ -1069,7 +1055,6 @@ export function createApp(
       );
     }
 
-    const tags = dedupeTags(data.tags);
     const now = Date.now();
     let duplicate = false;
     let missing = false;
@@ -1100,7 +1085,7 @@ export function createApp(
         data.era,
         data.rates ? data.rates : null,
         data.description,
-        JSON.stringify(tags),
+        JSON.stringify(data.tags),
         coverForName(data.name),
         now,
         server.id,
@@ -1178,11 +1163,11 @@ export function createApp(
     const user = c.get('user');
     const server = findServer(c.req.param('id'));
     if (!server) return c.json({ error: 'Listing not found.' }, 404);
-    if (server.owner_user_id !== user.id) {
-      return c.json({ error: 'You do not have access to this listing.' }, 403);
-    }
     if (Number(server.is_seed) === 1) {
       return c.json({ error: 'Seed listings cannot be deleted.' }, 400);
+    }
+    if (server.owner_user_id !== user.id) {
+      return c.json({ error: 'You do not have access to this listing.' }, 403);
     }
     db.prepare('DELETE FROM servers WHERE id = ?').run(server.id);
     return c.json({ ok: true });

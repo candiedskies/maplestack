@@ -228,7 +228,7 @@ Validation and rules:
 - `era`: `classic`, `postbb` or `modern`.
 - `rates`: optional, max 80 characters; empty string stores `null`.
 - `description`: 20–240 characters.
-- `tags`: optional; each 1–24 characters; the backend trims, removes duplicates case-insensitively, and keeps the first 4. Extra tags are dropped without an error.
+- `tags`: optional. The backend trims entries, removes case-insensitive duplicates, keeps the first 4 unique non-empty tags, and drops extra or empty entries without an error. Each kept tag must be 1–24 characters.
 - Rate limits: 10 / hour / IP and 10 / hour / account. There is no pending-listing cap.
 - A duplicate website (case-insensitive) returns `409 { "error": "A listing for this website already exists." }`.
 - New listing fields: random ID from a slug of the name plus 6 hex characters, `votes: 0`, `online: null`, `listedYear: current UTC year`, deterministic `cover` from `coverForName()`, `sort_order = max + 1`, `isCustom: true`, and `owner_user_id` set to the current user. It is live at once.
@@ -275,8 +275,9 @@ Returns the signed-in user's account state:
 Edits an owner-added listing. The signed-in user must own the listing. Body fields and rules are the same as `POST /api/servers` (name, website, version, era, optional rates, description, tags).
 
 - `404` if the listing does not exist.
-- `403` if the signed-in user does not own the listing.
-- `400` if the listing is a seed (`Seed listings are managed by staff.`) or the body is invalid.
+- `400` if the listing is a seed (`Seed listings are managed by staff.`). The seed check runs before ownership.
+- `403` if the signed-in user does not own a custom listing.
+- `400` if the body is invalid.
 - `409` if another listing already uses the same website (case-insensitive). The listing's own current website is allowed.
 - On success, updates `name`, `website`, `version`, `era`, `rates`, `description`, `tags`, `cover` and `updated_at`, and returns the public server object.
 
@@ -309,8 +310,8 @@ Success `200`:
 ### `DELETE /api/account/servers/:id`
 
 - `404` if the listing does not exist.
-- `403` if the signed-in user does not own the listing.
-- `400 { "error": "Seed listings cannot be deleted." }` for seed listings (`is_seed = 1`).
+- `400 { "error": "Seed listings cannot be deleted." }` for seed listings (`is_seed = 1`). The seed check runs before ownership.
+- `403` if the signed-in user does not own a custom listing.
 - `200 { "ok": true }` on success. Foreign key cascades delete related votes, daily stats and view_seen rows.
 
 ## Staff routes

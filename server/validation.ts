@@ -45,6 +45,21 @@ export const resetPasswordSchema = z.object({
     .max(128, 'Keep the password under 128 characters.'),
 });
 
+function normalizeTags(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const tag = raw.trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(tag);
+    if (result.length === 4) break;
+  }
+  return result;
+}
+
 export const listingSchema = z.object({
   name: z
     .string()
@@ -74,9 +89,13 @@ export const listingSchema = z.object({
     .min(20, 'Write at least 20 characters.')
     .max(240, 'Keep the description under 240 characters.'),
   tags: z
-    .array(z.string().trim().min(1).max(24, 'Keep each tag to 24 characters.'))
+    .array(z.string())
     .optional()
-    .default([]),
+    .default([])
+    .transform(normalizeTags)
+    .refine((tags) => tags.every((tag) => tag.length <= 24), {
+      message: 'Keep each tag to 24 characters.',
+    }),
 });
 
 export const visibilitySchema = z.object({

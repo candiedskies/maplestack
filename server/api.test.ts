@@ -575,7 +575,16 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       method: 'POST',
       body: {
         ...listingDraft(1),
-        tags: [' Classic ', 'classic', '1x', 'Social', 'Extra', 'Fifth'],
+        tags: [
+          ' Classic ',
+          'classic',
+          '',
+          '1x',
+          'Social',
+          'Extra',
+          'Fifth',
+          'x'.repeat(25),
+        ],
       },
     });
     assert.equal(firstListing.status, 201);
@@ -610,7 +619,7 @@ test('listings, analytics, votes and ownership boundaries', async () => {
         era: 'postbb',
         rates: '2x EXP',
         description: 'An edited test server with a new version and rates.',
-        tags: [' Classic ', 'classic', '1x', 'Social', 'Extra', 'Fifth'],
+        tags: [' Classic ', 'classic', '1x', 'Social', 'Extra', 'x'.repeat(25)],
       },
     });
     assert.equal(edited.status, 200);
@@ -623,6 +632,11 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.equal(editedServer.description, 'An edited test server with a new version and rates.');
     assert.deepEqual(editedServer.tags, ['Classic', '1x', 'Social', 'Extra']);
     assert.equal('verified' in editedServer, false);
+    const longKeptTag = await owner.request(
+      `/api/account/servers/${customServer.id}`,
+      { method: 'PATCH', body: { ...listingDraft(1), tags: ['x'.repeat(25)] } },
+    );
+    assert.equal(longKeptTag.status, 400);
 
     const secondListing = await owner.request('/api/servers', {
       method: 'POST',
@@ -737,10 +751,6 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       'Another-Long-Pass-42',
       '198.51.100.42',
     );
-    const ownerUser = db
-      .prepare('SELECT id FROM users WHERE email = ?')
-      .get('owner1@example.com') as { id: string };
-
     assert.equal(
       (await other.request(`/api/account/servers/${customServer.id}/analytics?days=30`))
         .status,
@@ -800,10 +810,6 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       (await owner.request(`/api/account/servers/${remaining.id}`, { method: 'DELETE' }))
         .status,
       200,
-    );
-    db.prepare('UPDATE servers SET owner_user_id = ? WHERE id = ?').run(
-      ownerUser.id,
-      'maplelegends',
     );
     const deleteSeed = await owner.request('/api/account/servers/maplelegends', {
       method: 'DELETE',
@@ -895,6 +901,19 @@ test('staff moderation: hide, restore and delete listings', async () => {
       400,
     );
 
+    // A visitor votes before the listing is hidden so the hidden votedAt filter is exercised.
+    const visitor = createClient(app, BASE, '198.51.100.76');
+    const voteBeforeHide = await visitor.request(
+      `/api/servers/${customServer.id}/vote`,
+      { method: 'POST' },
+    );
+    assert.equal(voteBeforeHide.status, 200);
+    const visibleToplist = await readJson<{
+      servers: PublicServerShape[];
+      votedAt: Record<string, string>;
+    }>(await visitor.request('/api/toplist'));
+    assert.ok(visibleToplist.votedAt[customServer.id]);
+
     // Staff hide a custom listing. The owner still sees it and can read analytics.
     const hide = await admin.request(
       `/api/admin/servers/${customServer.id}/visibility`,
@@ -917,12 +936,13 @@ test('staff moderation: hide, restore and delete listings', async () => {
       200,
     );
 
-    // Hidden listings are absent from the top list, views, votes and redirects.
-    const visitor = createClient(app, BASE, '198.51.100.76');
-    const hiddenToplist = await readJson<{ servers: PublicServerShape[] }>(
-      await visitor.request('/api/toplist'),
-    );
+    // Hidden listings are absent from the top list, votedAt, views, votes and redirects.
+    const hiddenToplist = await readJson<{
+      servers: PublicServerShape[];
+      votedAt: Record<string, string>;
+    }>(await visitor.request('/api/toplist'));
     assert.ok(!hiddenToplist.servers.some((item) => item.id === customServer.id));
+    assert.equal(customServer.id in hiddenToplist.votedAt, false);
     const viewsBefore = db
       .prepare('SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?')
       .get(customServer.id) as { count: number };

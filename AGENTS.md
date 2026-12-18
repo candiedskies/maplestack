@@ -51,7 +51,7 @@ State at handoff:
 - `db.ts` — SQLite schema, WAL/foreign keys/busy timeout, seed insert, pruning, legacy migration (rebuilds old `servers` tables without `verified`, drops `claims`, adds `hidden_at`), and row mapping (`rowToPublicServer`, `rowToAccountServer`).
 - `security.ts` — Argon2 hashing, SHA-256 session token hashes, signed voter cookie, HMAC IP/email fingerprints, origin check, in-memory rate-limit buckets.
 - `email.ts` — Resend `POST https://api.resend.com/emails` with 8s timeout when a key is set; development log mailer otherwise.
-- `validation.ts` — zod schemas for auth, listing and staff visibility payloads. Listing tags are trimmed, deduped case-insensitively and limited to the first 4 without a `400` for extra tags.
+- `validation.ts` — zod schemas for auth, listing and staff visibility payloads. Listing tag validation trims entries, drops empty entries, removes case-insensitive duplicates and drops entries after the first 4 unique tags. It then enforces the 24-character limit on the kept tags, so extra tags do not cause a `400`.
 - `api.test.ts` — 11 API tests covering public API, content type, origin checks, rate limits, account auth, confirmation, reset, listings, owner edit/delete, analytics, voting, ownership boundaries, staff hide/restore/delete, hidden filtering, seed delete `400`, `ADMIN_EMAILS` parsing and production config.
 
 ### Frontend (`src/`)
@@ -95,7 +95,7 @@ State at handoff:
 - Rate limits are in memory in `server/security.ts`. They are per process and reset on restart. They are not shared across replicas.
 - Never redirect to a stored URL without `toHttpUrl()`. `GET /api/go/:id` must stay limited to `http`/`https`.
 - Listing IDs are slug + `-` + 6 random hex chars. Website uniqueness is enforced by a case-insensitive unique index, and app logic checks before insert.
-- Seed listings (`is_seed = 1`) cannot be deleted or edited by owners. Owners can edit and delete only their own custom listings. Staff can hide or restore any listing and delete owner-added listings; seed listings can be hidden but not deleted. Deleting a server cascades votes, daily stats and view_seen.
+- Seed listings (`is_seed = 1`) cannot be deleted or edited by owners. Owner edit and delete routes check `is_seed` before ownership, so a seed returns `400`. Owners can edit and delete only their own custom listings. Staff can hide or restore any listing and delete owner-added listings; seed listings can be hidden but not deleted. Deleting a server cascades votes, daily stats and view_seen.
 - Hidden listings (`servers.hidden_at IS NOT NULL`) must stay out of `/api/toplist` (including `votedAt` ids), view tracking, voting (vote returns `404`) and `/api/go/:id` (plain-text `404 Listing not found.`). `GET /api/account/state` includes owned hidden listings with `hidden: true`; owner analytics still works for hidden listings.
 - Staff routes require a confirmed session and an email in `ADMIN_EMAILS`. Non-staff accounts get `403`; missing sessions get `401`. `GET /api/account/state` returns `isAdmin` for UI display only; authorization must always run in `requireAdmin`.
 - Seed rows are inserted with `INSERT OR IGNORE`. Updating objects in `src/data/servers.ts` will **not** change rows in an existing database. Write an explicit migration or seed refresh if seed content changes.
