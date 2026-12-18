@@ -296,7 +296,7 @@ Body (all fields optional; missing fields default to `[]`):
 
 - String values are deduplicated. Non-string entries and unknown project keys, resource ids and step ids are ignored, so old guest data does not block sign-in.
 - Valid values are unioned with existing account data with no duplicates. Repeated calls are idempotent.
-- Returns `200` with the full account state object. A missing or non-array field returns `400`.
+- Returns `200` with the full account state object. Missing fields default to `[]`; a non-array field returns `400`.
 
 ### `PUT /api/account/saved/:kind/:id`
 

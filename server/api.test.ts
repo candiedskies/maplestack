@@ -652,6 +652,13 @@ test('account saved items, launch progress and guest merge', async () => {
     ]) {
       assert.equal((await first.request(path, { method: 'PUT' })).status, 400);
     }
+    for (const path of [
+      `/api/account/saved/project/${encodeURIComponent('Unknown/Project')}`,
+      '/api/account/saved/resource/not-a-resource',
+      `/api/account/saved/unknown/${encodeURIComponent('P0nk/Cosmic')}`,
+    ]) {
+      assert.equal((await first.request(path, { method: 'DELETE' })).status, 400);
+    }
     assert.equal(
       (
         await first.request(
@@ -766,6 +773,12 @@ test('account saved items, launch progress and guest merge', async () => {
     });
     assert.equal(emptyMerge.status, 200);
     assert.deepEqual(await readJson<AccountStateShape>(emptyMerge), unioned);
+
+    const badMerge = await merger.request('/api/account/merge', {
+      method: 'POST',
+      body: { projects: 'P0nk/Cosmic' },
+    });
+    assert.equal(badMerge.status, 400);
 
     // Deleting a user cascades saved items, progress, submissions and sessions.
     const firstUser = db

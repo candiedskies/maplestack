@@ -138,7 +138,6 @@ CREATE TABLE IF NOT EXISTS saved_items (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, kind, item_key)
 );
-CREATE INDEX IF NOT EXISTS idx_saved_items_user ON saved_items(user_id);
 
 CREATE TABLE IF NOT EXISTS launch_progress (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

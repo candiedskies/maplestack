@@ -127,7 +127,7 @@ State at handoff:
 
 ## Data model notes
 
-Tables in `server/db.ts`: `users`, `sessions`, `auth_tokens`, `servers`, `votes`, `voter_totals`, `daily_stats`, `view_seen`, `saved_items`, `launch_progress`, `submissions`.
+Tables in `server/db.ts`: `users`, `sessions`, `auth_tokens`, `servers`, `votes`, `voter_totals`, `daily_stats`, `view_seen`, `saved_items`, `launch_progress`, `submissions`. `src/data/` is tracked source; `.gitignore` ignores only the root `/data` folder.
 
 - `servers.era` allows `classic`, `postbb`, `modern`.
 - `servers.hidden_at` is `NULL` for visible listings and a millisecond timestamp for hidden listings. `hidden` is not a stored column; API mappers derive `hidden: row.hidden_at !== null`.
