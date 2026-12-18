@@ -166,6 +166,18 @@ interface PublicServerShape {
 interface AccountStateShape {
   user: { email: string };
   servers: (PublicServerShape & { hidden: boolean })[];
+  saved: { projects: string[]; resources: string[] };
+  progress: string[];
+  submissions: {
+    id: string;
+    kind: string;
+    targetKey: string;
+    payload: Record<string, unknown>;
+    status: string;
+    staffNote: string | null;
+    createdAt: string;
+    reviewedAt: string | null;
+  }[];
   isAdmin: boolean;
 }
 
@@ -548,6 +560,251 @@ test('owner accounts: email confirmation, login, logout and state guards', async
     assert.equal(login.status, 200);
     assert.ok(client.cookies.has('maplestack_session'));
     assert.equal((await client.request('/api/account/state')).status, 200);
+  } finally {
+    cleanup();
+  }
+});
+
+test('account saved items, launch progress and guest merge', async () => {
+  const { app, db, sent, cleanup } = setupApp();
+  try {
+    const anonymous = createClient(app, BASE, '198.51.100.111');
+    assert.equal(
+      (
+        await anonymous.request(
+          `/api/account/saved/project/${encodeURIComponent('P0nk/Cosmic')}`,
+          { method: 'PUT' },
+        )
+      ).status,
+      401,
+    );
+    assert.equal(
+      (await anonymous.request('/api/account/progress/pick-base', { method: 'PUT' }))
+        .status,
+      401,
+    );
+    assert.equal(
+      (
+        await anonymous.request('/api/account/merge', {
+          method: 'POST',
+          body: { projects: [], resources: [], progress: [] },
+        })
+      ).status,
+      401,
+    );
+
+    const first = createClient(app, BASE, '198.51.100.112');
+    await registerConfirmed(
+      first,
+      sent,
+      'saved1@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.113',
+    );
+    const initial = await readJson<AccountStateShape>(
+      await first.request('/api/account/state'),
+    );
+    assert.deepEqual(initial.saved, { projects: [], resources: [] });
+    assert.deepEqual(initial.progress, []);
+    assert.deepEqual(initial.submissions, []);
+    assert.equal(initial.isAdmin, false);
+
+    const projectPath = `/api/account/saved/project/${encodeURIComponent('P0nk/Cosmic')}`;
+    const addedProject = await first.request(projectPath, { method: 'PUT' });
+    assert.equal(addedProject.status, 200);
+    assert.deepEqual(
+      (await readJson<AccountStateShape>(addedProject)).saved,
+      { projects: ['P0nk/Cosmic'], resources: [] },
+    );
+    assert.equal((await first.request(projectPath, { method: 'PUT' })).status, 200);
+
+    const addedResource = await first.request(
+      '/api/account/saved/resource/cosmic-handbook',
+      { method: 'PUT' },
+    );
+    assert.equal(addedResource.status, 200);
+    assert.deepEqual(
+      (await readJson<AccountStateShape>(addedResource)).saved,
+      { projects: ['P0nk/Cosmic'], resources: ['cosmic-handbook'] },
+    );
+
+    const addedLateStep = await first.request('/api/account/progress/launch', {
+      method: 'PUT',
+    });
+    assert.equal(addedLateStep.status, 200);
+    const addedStep = await first.request('/api/account/progress/own-data', {
+      method: 'PUT',
+    });
+    assert.equal(addedStep.status, 200);
+    const progressState = await readJson<AccountStateShape>(addedStep);
+    assert.deepEqual(progressState.progress, ['own-data', 'launch']);
+    assert.equal(
+      (await first.request('/api/account/progress/own-data', { method: 'PUT' }))
+        .status,
+      200,
+    );
+
+    for (const path of [
+      `/api/account/saved/project/${encodeURIComponent('Unknown/Project')}`,
+      '/api/account/saved/resource/not-a-resource',
+      `/api/account/saved/unknown/${encodeURIComponent('P0nk/Cosmic')}`,
+      '/api/account/progress/not-a-step',
+    ]) {
+      assert.equal((await first.request(path, { method: 'PUT' })).status, 400);
+    }
+    assert.equal(
+      (
+        await first.request(
+          `/api/account/saved/project/${encodeURIComponent('Hucaru/Valhalla')}`,
+          { method: 'DELETE' },
+        )
+      ).status,
+      404,
+    );
+    assert.equal((await first.request('/api/account/progress/not-a-step', { method: 'DELETE' })).status, 400);
+
+    const removedResource = await first.request(
+      '/api/account/saved/resource/cosmic-handbook',
+      { method: 'DELETE' },
+    );
+    assert.equal(removedResource.status, 200);
+    assert.deepEqual(
+      (await readJson<AccountStateShape>(removedResource)).saved,
+      { projects: ['P0nk/Cosmic'], resources: [] },
+    );
+    const clearedStep = await first.request('/api/account/progress/launch', {
+      method: 'DELETE',
+    });
+    assert.equal(clearedStep.status, 200);
+    assert.deepEqual((await readJson<AccountStateShape>(clearedStep)).progress, [
+      'own-data',
+    ]);
+    assert.equal(
+      (await first.request('/api/account/progress/launch', { method: 'DELETE' }))
+        .status,
+      200,
+    );
+
+    // Another account sees only its own saved items and progress.
+    const second = createClient(app, BASE, '198.51.100.114');
+    await registerConfirmed(
+      second,
+      sent,
+      'saved2@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.115',
+    );
+    const secondInitial = await readJson<AccountStateShape>(
+      await second.request('/api/account/state'),
+    );
+    assert.deepEqual(secondInitial.saved, { projects: [], resources: [] });
+    assert.deepEqual(secondInitial.progress, []);
+    await second.request('/api/account/saved/resource/openstory', { method: 'PUT' });
+    await second.request('/api/account/progress/pick-base', { method: 'PUT' });
+    const firstAfterSecond = await readJson<AccountStateShape>(
+      await first.request('/api/account/state'),
+    );
+    assert.deepEqual(firstAfterSecond.saved, {
+      projects: ['P0nk/Cosmic'],
+      resources: [],
+    });
+    assert.deepEqual(firstAfterSecond.progress, ['own-data']);
+
+    // Merge unions valid guest values, ignores unknown values and is idempotent.
+    const merger = createClient(app, BASE, '198.51.100.116');
+    await registerConfirmed(
+      merger,
+      sent,
+      'merge1@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.117',
+    );
+    const mergeBody = {
+      projects: ['P0nk/Cosmic', 'P0nk/Cosmic', 'Unknown/Project', 42],
+      resources: ['cosmic-handbook', 'not-a-resource'],
+      progress: ['pick-base', 'not-a-step', 'pick-base'],
+    };
+    const firstMerge = await merger.request('/api/account/merge', {
+      method: 'POST',
+      body: mergeBody,
+    });
+    assert.equal(firstMerge.status, 200);
+    const firstMerged = await readJson<AccountStateShape>(firstMerge);
+    assert.deepEqual(firstMerged.saved, {
+      projects: ['P0nk/Cosmic'],
+      resources: ['cosmic-handbook'],
+    });
+    assert.deepEqual(firstMerged.progress, ['pick-base']);
+
+    const repeatMerge = await merger.request('/api/account/merge', {
+      method: 'POST',
+      body: mergeBody,
+    });
+    assert.equal(repeatMerge.status, 200);
+    assert.deepEqual(await readJson<AccountStateShape>(repeatMerge), firstMerged);
+
+    const unionMerge = await merger.request('/api/account/merge', {
+      method: 'POST',
+      body: {
+        projects: ['Hucaru/Valhalla'],
+        resources: ['cosmic-handbook', 'openstory'],
+        progress: ['launch', 'pick-base'],
+      },
+    });
+    assert.equal(unionMerge.status, 200);
+    const unioned = await readJson<AccountStateShape>(unionMerge);
+    assert.deepEqual(unioned.saved.projects, ['P0nk/Cosmic', 'Hucaru/Valhalla']);
+    assert.deepEqual(unioned.saved.resources, [
+      'cosmic-handbook',
+      'openstory',
+    ]);
+    assert.deepEqual(unioned.progress, ['pick-base', 'launch']);
+
+    const emptyMerge = await merger.request('/api/account/merge', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(emptyMerge.status, 200);
+    assert.deepEqual(await readJson<AccountStateShape>(emptyMerge), unioned);
+
+    // Deleting a user cascades saved items, progress, submissions and sessions.
+    const firstUser = db
+      .prepare('SELECT id FROM users WHERE email = ?')
+      .get('saved1@example.com') as { id: string };
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO submissions (
+        id, user_id, kind, target_key, payload, status, staff_note,
+        created_at, reviewed_at, reviewed_by
+      ) VALUES (?, ?, ?, ?, ?, 'pending', NULL, ?, NULL, NULL)`,
+    ).run(
+      'sub-1',
+      firstUser.id,
+      'project',
+      'P0nk/Cosmic',
+      JSON.stringify({ name: 'Cosmic' }),
+      now,
+    );
+    const withSubmission = await readJson<AccountStateShape>(
+      await first.request('/api/account/state'),
+    );
+    assert.equal(withSubmission.submissions.length, 1);
+    assert.equal(withSubmission.submissions[0]?.targetKey, 'P0nk/Cosmic');
+    assert.deepEqual(withSubmission.submissions[0]?.payload, { name: 'Cosmic' });
+
+    db.prepare('DELETE FROM users WHERE id = ?').run(firstUser.id);
+    const count = (table: string) =>
+      Number(
+        (
+          db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`)
+            .get(firstUser.id) as { count: number }
+        ).count,
+      );
+    assert.equal(count('saved_items'), 0);
+    assert.equal(count('launch_progress'), 0);
+    assert.equal(count('submissions'), 0);
+    assert.equal(count('sessions'), 0);
+    assert.equal((await first.request('/api/account/state')).status, 401);
   } finally {
     cleanup();
   }

@@ -5,10 +5,13 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import type { ZodType } from 'zod';
+import { PROJECTS } from '../src/data/projects.ts';
+import { LAUNCH_STEPS, RESOURCES } from '../src/data/resources.ts';
 import { VOTE_COOLDOWN_MS, coverForName } from '../src/data/servers.ts';
 import { toHttpUrl } from '../src/lib/format.ts';
 import type {
   AccountState,
+  AccountSubmission,
   AnalyticsDay,
   AnalyticsResponse,
 } from '../src/types.ts';
@@ -31,6 +34,7 @@ import {
   emailOnlySchema,
   listingSchema,
   loginSchema,
+  mergeAccountSchema,
   registerSchema,
   resetPasswordSchema,
   visibilitySchema,
@@ -70,6 +74,30 @@ interface AuthTokenRow {
   created_at: number;
 }
 
+interface SavedItemRow {
+  kind: 'project' | 'resource';
+  item_key: string;
+}
+
+interface ProgressRow {
+  step_id: string;
+}
+
+interface SubmissionRow {
+  id: string;
+  kind: 'project' | 'resource';
+  target_key: string;
+  payload: string;
+  status: 'pending' | 'approved' | 'rejected';
+  staff_note: string | null;
+  created_at: number;
+  reviewed_at: number | null;
+}
+
+const PROJECT_KEYS = new Set(PROJECTS.map((project) => project.repo));
+const RESOURCE_KEYS = new Set(RESOURCES.map((resource) => resource.id));
+const STEP_KEYS = new Set(LAUNCH_STEPS.map((step) => step.id));
+
 function newAuthToken(): string {
   return randomBytes(32).toString('base64url');
 }
@@ -101,6 +129,25 @@ export function formatWait(seconds: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
+function parseSubmissionPayload(raw: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function decodeRouteParam(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 function slugifyServer(name: string): string {
@@ -1015,22 +1062,167 @@ export function createApp(
   const account = new Hono<AppEnv>();
   account.use('*', requireAuth);
 
-  account.get('/state', (c) => {
-    const user = c.get('user');
+  function accountState(user: SessionUser): AccountState {
     const rows = db
       .prepare(
         'SELECT * FROM servers WHERE owner_user_id = ? ORDER BY sort_order ASC, created_at DESC',
       )
       .all(user.id) as unknown as ServerRow[];
-    const state: AccountState = {
+
+    const savedRows = db
+      .prepare(
+        'SELECT kind, item_key FROM saved_items WHERE user_id = ? ORDER BY created_at ASC, rowid ASC',
+      )
+      .all(user.id) as unknown as SavedItemRow[];
+    const projects = savedRows
+      .filter((row) => row.kind === 'project' && PROJECT_KEYS.has(row.item_key))
+      .map((row) => row.item_key);
+    const resources = savedRows
+      .filter(
+        (row) => row.kind === 'resource' && RESOURCE_KEYS.has(row.item_key),
+      )
+      .map((row) => row.item_key);
+
+    const progressRows = db
+      .prepare('SELECT step_id FROM launch_progress WHERE user_id = ?')
+      .all(user.id) as unknown as ProgressRow[];
+    const completed = new Set(progressRows.map((row) => row.step_id));
+    const progress = LAUNCH_STEPS.map((step) => step.id).filter((id) =>
+      completed.has(id),
+    );
+
+    const submissionRows = db
+      .prepare(
+        'SELECT id, kind, target_key, payload, status, staff_note, created_at, reviewed_at FROM submissions WHERE user_id = ? ORDER BY created_at DESC, id DESC',
+      )
+      .all(user.id) as unknown as SubmissionRow[];
+    const submissions: AccountSubmission[] = submissionRows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      targetKey: row.target_key,
+      payload: parseSubmissionPayload(row.payload),
+      status: row.status,
+      staffNote: row.staff_note,
+      createdAt: new Date(Number(row.created_at)).toISOString(),
+      reviewedAt:
+        row.reviewed_at === null
+          ? null
+          : new Date(Number(row.reviewed_at)).toISOString(),
+    }));
+
+    return {
       user: {
         email: user.email,
         createdAt: new Date(Number(user.created_at)).toISOString(),
       },
       servers: rows.map(rowToAccountServer),
+      saved: { projects, resources },
+      progress,
+      submissions,
       isAdmin: isAdminEmail(user.email, config),
     };
-    return c.json(state);
+  }
+
+  account.get('/state', (c) => c.json(accountState(c.get('user'))));
+
+  account.post('/merge', async (c) => {
+    const user = c.get('user');
+    const body = await readJson(c, mergeAccountSchema);
+    if (!body.ok) return body.response;
+    const now = Date.now();
+    const projects = body.data.projects.filter((key) => PROJECT_KEYS.has(key));
+    const resources = body.data.resources.filter((key) =>
+      RESOURCE_KEYS.has(key),
+    );
+    const progress = body.data.progress.filter((id) => STEP_KEYS.has(id));
+
+    withTransaction(db, () => {
+      const insertSaved = db.prepare(
+        'INSERT OR IGNORE INTO saved_items (user_id, kind, item_key, created_at) VALUES (?, ?, ?, ?)',
+      );
+      for (const key of projects) {
+        insertSaved.run(user.id, 'project', key, now);
+      }
+      for (const key of resources) {
+        insertSaved.run(user.id, 'resource', key, now);
+      }
+      const insertProgress = db.prepare(
+        'INSERT OR IGNORE INTO launch_progress (user_id, step_id, completed_at) VALUES (?, ?, ?)',
+      );
+      for (const stepId of progress) {
+        insertProgress.run(user.id, stepId, now);
+      }
+    });
+
+    return c.json(accountState(user));
+  });
+
+  account.put('/saved/:kind/:id', (c) => {
+    const user = c.get('user');
+    const kind = c.req.param('kind');
+    if (kind !== 'project' && kind !== 'resource') {
+      return c.json({ error: 'Choose project or resource.' }, 400);
+    }
+    const id = decodeRouteParam(c.req.param('id'));
+    const valid =
+      kind === 'project' ? PROJECT_KEYS.has(id) : RESOURCE_KEYS.has(id);
+    if (!valid) {
+      return c.json({ error: 'Unknown saved item.' }, 400);
+    }
+    db.prepare(
+      'INSERT OR IGNORE INTO saved_items (user_id, kind, item_key, created_at) VALUES (?, ?, ?, ?)',
+    ).run(user.id, kind, id, Date.now());
+    return c.json(accountState(user));
+  });
+
+  account.delete('/saved/:kind/:id', (c) => {
+    const user = c.get('user');
+    const kind = c.req.param('kind');
+    if (kind !== 'project' && kind !== 'resource') {
+      return c.json({ error: 'Choose project or resource.' }, 400);
+    }
+    const id = decodeRouteParam(c.req.param('id'));
+    const valid =
+      kind === 'project' ? PROJECT_KEYS.has(id) : RESOURCE_KEYS.has(id);
+    if (!valid) {
+      return c.json({ error: 'Unknown saved item.' }, 400);
+    }
+    const existing = db
+      .prepare(
+        'SELECT 1 AS found FROM saved_items WHERE user_id = ? AND kind = ? AND item_key = ?',
+      )
+      .get(user.id, kind, id) as { found: number } | undefined;
+    if (!existing) {
+      return c.json({ error: 'That item is not saved.' }, 404);
+    }
+    db.prepare(
+      'DELETE FROM saved_items WHERE user_id = ? AND kind = ? AND item_key = ?',
+    ).run(user.id, kind, id);
+    return c.json(accountState(user));
+  });
+
+  account.put('/progress/:stepId', (c) => {
+    const user = c.get('user');
+    const stepId = decodeRouteParam(c.req.param('stepId'));
+    if (!STEP_KEYS.has(stepId)) {
+      return c.json({ error: 'Unknown launch step.' }, 400);
+    }
+    db.prepare(
+      'INSERT OR IGNORE INTO launch_progress (user_id, step_id, completed_at) VALUES (?, ?, ?)',
+    ).run(user.id, stepId, Date.now());
+    return c.json(accountState(user));
+  });
+
+  account.delete('/progress/:stepId', (c) => {
+    const user = c.get('user');
+    const stepId = decodeRouteParam(c.req.param('stepId'));
+    if (!STEP_KEYS.has(stepId)) {
+      return c.json({ error: 'Unknown launch step.' }, 400);
+    }
+    db.prepare(
+      'DELETE FROM launch_progress WHERE user_id = ? AND step_id = ?',
+    ).run(user.id, stepId);
+    return c.json(accountState(user));
   });
 
   account.patch('/servers/:id', async (c) => {

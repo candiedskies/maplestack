@@ -10,17 +10,17 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Runtime verified | Node `v24.22.1`, npm `11.19.1` |
 | Typecheck | Passed (`npm run typecheck`) |
 | Production build | Passed (`npm run build`) |
-| API tests | Passed (`npm test`): 11 tests, 0 failures |
+| API tests | Passed (`npm test`): 12 tests, 0 failures |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–3 are complete and committed on this branch; check `git log --oneline` for the Task 3 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–4 are complete and committed on this branch; check `git log --oneline` for the Task 4 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
 | CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
-| Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 1 Task 3. |
+| Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress` and `submissions` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 1 Task 4. |
 
 ## What was verified in code review
 
 - Read all server files, all frontend source files, styles, configs, data files and tests.
-- Ran the typecheck, production build and all API tests successfully (11 tests after Task 3).
+- Ran the typecheck, production build and all API tests successfully (12 tests after Task 4).
 - Checked counts: 32 projects, 16 resources, 5 launch steps, 9 starter servers.
 - Checked database state after tests: tests use temporary directories and did not touch the local database.
 - Checked the documented env vars against `server/config.ts`. Production requires `APP_SECRET` (>= 32 chars), HTTPS `APP_BASE_URL`, `RESEND_API_KEY`, and `EMAIL_FROM`.
@@ -131,6 +131,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [ ] Edit the custom listing through `PATCH /api/account/servers/:id` and confirm the changes appear on `/toplist`. Duplicate website edits return `409` and seed edits return `400`.
 - [ ] Delete a custom listing after confirmation. Seed listings must not be deletable (`400`).
 - [ ] With `ADMIN_EMAILS` set, use a confirmed staff account to hide and restore a listing and delete a custom listing. Confirm a hidden listing is absent from `/toplist`, view tracking, voting and `/api/go/:id`, and that a normal account gets `403` on `/api/admin/*`.
+- [ ] While signed in, add and remove saved items through `/api/account/saved/...` and mark/clear launch steps through `/api/account/progress/...`. Confirm `/api/account/state` reflects saved, progress and submissions, `POST /api/account/merge` ignores unknown values, and unknown direct writes return `400`.
 - [ ] Sign out. Confirm `/owners` returns to sign in and protected API calls return `401`.
 - [ ] Click **Sync GitHub** on `/` and confirm it reports all 32 repos synced with no CSP errors in the console.
 - [ ] On mobile widths (320–390 px), check toasts, modal layout and table overflow.
@@ -168,7 +169,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 6. Smaller cleanup candidates (not required)
 
 - `package.json` still lists `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/dm-sans`, but `src/main.tsx` imports only Fredoka, Nunito, Pixelify Sans and JetBrains Mono.
-- Listing edit and staff moderation APIs exist, but their UI arrives with the Account page (Task 5) and submissions work (Task 7). The old `/owners` UI uses the renamed `/api/account/*` routes.
+- Saved items, launch progress and the shared `AccountProvider` exist, but the Account page and saved/progress UI arrive in Tasks 5–6. Listing edit and staff moderation APIs exist, but their UI arrives with the Account page (Task 5) and submissions work (Task 7). The old `/owners` UI uses the renamed `/api/account/*` routes.
 - `.env` loading is manual. If adding `--env-file` or dotenv support, keep production fail-fast validation and do not commit secrets.
 
 ## Where to look next

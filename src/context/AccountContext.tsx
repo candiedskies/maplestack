@@ -1,0 +1,280 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
+import { PROJECTS } from '../data/projects';
+import { LAUNCH_STEPS, RESOURCES } from '../data/resources';
+import { api, ApiError } from '../lib/api';
+import { loadJson, removeKey, saveJson } from '../lib/storage';
+import type {
+  AccountServer,
+  AccountState,
+  AccountSubmission,
+  AuthUser,
+  SavedItems,
+  SavedKind,
+} from '../types';
+
+export const SAVED_STORAGE_KEY = 'maplestack.saved.v1';
+export const LAUNCH_PATH_STORAGE_KEY = 'maplestack.launchPath.v1';
+
+const PROJECT_KEYS = new Set(PROJECTS.map((project) => project.repo));
+const RESOURCE_KEYS = new Set(RESOURCES.map((resource) => resource.id));
+const STEP_KEYS = new Set(LAUNCH_STEPS.map((step) => step.id));
+const EMPTY_SAVED: SavedItems = { projects: [], resources: [] };
+
+export interface AccountContextValue {
+  user: AuthUser | null;
+  servers: AccountServer[];
+  saved: SavedItems;
+  progress: string[];
+  submissions: AccountSubmission[];
+  isAdmin: boolean;
+  loading: boolean;
+  refresh: () => Promise<void>;
+  saveItem: (kind: SavedKind, id: string) => Promise<void>;
+  removeItem: (kind: SavedKind, id: string) => Promise<void>;
+  setStep: (stepId: string) => Promise<void>;
+  clearStep: (stepId: string) => Promise<void>;
+  applyLocal: () => Promise<void>;
+}
+
+const AccountContext = createContext<AccountContextValue | null>(null);
+
+function uniqueStrings(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string => typeof item === 'string' && item.length > 0,
+      ),
+    ),
+  ];
+}
+
+function readRawGuestSaved(): SavedItems {
+  const raw = loadJson<unknown>(SAVED_STORAGE_KEY, null);
+  if (typeof raw !== 'object' || raw === null) return { ...EMPTY_SAVED };
+  const record = raw as Record<string, unknown>;
+  return {
+    projects: uniqueStrings(record.projects),
+    resources: uniqueStrings(record.resources),
+  };
+}
+
+function readGuestSaved(): SavedItems {
+  const raw = readRawGuestSaved();
+  return {
+    projects: raw.projects.filter((key) => PROJECT_KEYS.has(key)),
+    resources: raw.resources.filter((key) => RESOURCE_KEYS.has(key)),
+  };
+}
+
+function readRawGuestProgress(): string[] {
+  return uniqueStrings(loadJson<unknown>(LAUNCH_PATH_STORAGE_KEY, []));
+}
+
+function readGuestProgress(): string[] {
+  return readRawGuestProgress().filter((stepId) => STEP_KEYS.has(stepId));
+}
+
+function writeGuestSaved(value: SavedItems): void {
+  saveJson(SAVED_STORAGE_KEY, value);
+}
+
+function writeGuestProgress(value: string[]): void {
+  saveJson(LAUNCH_PATH_STORAGE_KEY, value);
+}
+
+export function AccountProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [servers, setServers] = useState<AccountServer[]>([]);
+  const [saved, setSaved] = useState<SavedItems>(readGuestSaved);
+  const [progress, setProgress] = useState<string[]>(readGuestProgress);
+  const [submissions, setSubmissions] = useState<AccountSubmission[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const applyAccountState = useCallback((state: AccountState) => {
+    setUser(state.user);
+    setServers(state.servers);
+    setSaved(state.saved);
+    setProgress(state.progress);
+    setSubmissions(state.submissions);
+    setIsAdmin(state.isAdmin);
+  }, []);
+
+  const resetToGuest = useCallback(() => {
+    setUser(null);
+    setServers([]);
+    setSaved(readGuestSaved());
+    setProgress(readGuestProgress());
+    setSubmissions([]);
+    setIsAdmin(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setSaved(readGuestSaved());
+    setProgress(readGuestProgress());
+
+    api
+      .getAccountState()
+      .then((state) => {
+        if (active) applyAccountState(state);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 401) {
+          resetToGuest();
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applyAccountState, resetToGuest]);
+
+  const refresh = useCallback(async () => {
+    try {
+      const state = await api.getAccountState();
+      applyAccountState(state);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        resetToGuest();
+        return;
+      }
+      throw error;
+    }
+  }, [applyAccountState, resetToGuest]);
+
+  const saveItem = useCallback(
+    async (kind: SavedKind, id: string) => {
+      if (user) {
+        const state = await api.addSavedItem(kind, id);
+        applyAccountState(state);
+        return;
+      }
+      const key = kind === 'project' ? 'projects' : 'resources';
+      setSaved((current) => {
+        if (current[key].includes(id)) return current;
+        const next = { ...current, [key]: [...current[key], id] };
+        writeGuestSaved(next);
+        return next;
+      });
+    },
+    [user, applyAccountState],
+  );
+
+  const removeItem = useCallback(
+    async (kind: SavedKind, id: string) => {
+      if (user) {
+        const state = await api.removeSavedItem(kind, id);
+        applyAccountState(state);
+        return;
+      }
+      const key = kind === 'project' ? 'projects' : 'resources';
+      setSaved((current) => {
+        if (!current[key].includes(id)) return current;
+        const next = { ...current, [key]: current[key].filter((item) => item !== id) };
+        writeGuestSaved(next);
+        return next;
+      });
+    },
+    [user, applyAccountState],
+  );
+
+  const setStep = useCallback(
+    async (stepId: string) => {
+      if (user) {
+        const state = await api.setStep(stepId);
+        applyAccountState(state);
+        return;
+      }
+      if (!STEP_KEYS.has(stepId)) return;
+      setProgress((current) => {
+        if (current.includes(stepId)) return current;
+        const completed = new Set([...current, stepId]);
+        const next = LAUNCH_STEPS.map((step) => step.id).filter((id) =>
+          completed.has(id),
+        );
+        writeGuestProgress(next);
+        return next;
+      });
+    },
+    [user, applyAccountState],
+  );
+
+  const clearStep = useCallback(
+    async (stepId: string) => {
+      if (user) {
+        const state = await api.clearStep(stepId);
+        applyAccountState(state);
+        return;
+      }
+      setProgress((current) => {
+        if (!current.includes(stepId)) return current;
+        const next = current.filter((id) => id !== stepId);
+        writeGuestProgress(next);
+        return next;
+      });
+    },
+    [user, applyAccountState],
+  );
+
+  const applyLocal = useCallback(async () => {
+    const localSaved = readRawGuestSaved();
+    const localProgress = readRawGuestProgress();
+    try {
+      const state = await api.mergeAccount({
+        projects: localSaved.projects,
+        resources: localSaved.resources,
+        progress: localProgress,
+      });
+      applyAccountState(state);
+      removeKey(SAVED_STORAGE_KEY);
+      removeKey(LAUNCH_PATH_STORAGE_KEY);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        resetToGuest();
+        return;
+      }
+      throw error;
+    }
+  }, [applyAccountState, resetToGuest]);
+
+  const value: AccountContextValue = {
+    user,
+    servers,
+    saved,
+    progress,
+    submissions,
+    isAdmin,
+    loading,
+    refresh,
+    saveItem,
+    removeItem,
+    setStep,
+    clearStep,
+    applyLocal,
+  };
+
+  return (
+    <AccountContext.Provider value={value}>{children}</AccountContext.Provider>
+  );
+}
+
+export function useAccount(): AccountContextValue {
+  const value = useContext(AccountContext);
+  if (!value) {
+    throw new Error('useAccount must be used inside AccountProvider.');
+  }
+  return value;
+}

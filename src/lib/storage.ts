@@ -18,3 +18,13 @@ export function saveJson(key: string, value: unknown): boolean {
     return false;
   }
 }
+
+export function removeKey(key: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}

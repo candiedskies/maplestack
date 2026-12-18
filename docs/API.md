@@ -262,13 +262,63 @@ Returns the signed-in user's account state:
       "isCustom": true
     }
   ],
+  "saved": {
+    "projects": ["P0nk/Cosmic"],
+    "resources": ["cosmic-handbook"]
+  },
+  "progress": ["pick-base", "own-data"],
+  "submissions": [],
   "isAdmin": false
 }
 ```
 
 - `servers`: listings where `owner_user_id` is the current user, including hidden listings, sorted by `sort_order` then newest first. Each server has all public fields plus `hidden: boolean`. Hidden listings have `hidden: true`.
+- `saved.projects`: saved project keys (`project.repo`, for example `P0nk/Cosmic`) that exist in `PROJECTS`, in save order.
+- `saved.resources`: saved resource ids that exist in `RESOURCES`, in save order.
+- `progress`: completed launch step ids from `LAUNCH_STEPS`, in launch-step order.
+- `submissions`: the current user's own project and resource suggestions, newest first. Each item has `id`, `kind`, `targetKey`, `payload`, `status`, `staffNote`, `createdAt` and `reviewedAt`. The list is empty until Task 7 adds submission routes.
 - `isAdmin`: true when the current user's email is in `ADMIN_EMAILS`. This flag does not grant access by itself; the admin routes also check the database confirmation state and the allowlist.
-- Later tasks add saved items, progress and submissions to this object.
+- Every account route requires a valid session. Missing or expired sessions return `401 { "error": "Sign in to continue." }`.
+
+### `POST /api/account/merge`
+
+Merges guest saved items and launch progress into the signed-in account and returns the updated account state.
+
+Body (all fields optional; missing fields default to `[]`):
+
+```json
+{
+  "projects": ["P0nk/Cosmic", "Unknown/Project"],
+  "resources": ["cosmic-handbook"],
+  "progress": ["pick-base", "not-a-step"]
+}
+```
+
+- String values are deduplicated. Non-string entries and unknown project keys, resource ids and step ids are ignored, so old guest data does not block sign-in.
+- Valid values are unioned with existing account data with no duplicates. Repeated calls are idempotent.
+- Returns `200` with the full account state object. A missing or non-array field returns `400`.
+
+### `PUT /api/account/saved/:kind/:id`
+
+- `kind` must be `project` or `resource`; otherwise `400 { "error": "Choose project or resource." }`.
+- `id` is a `project.repo` key (URL-encode the slash, for example `P0nk%2FCosmic`) or a resource id. Unknown keys return `400 { "error": "Unknown saved item." }`.
+- Adds the item if it is not saved. Repeated calls are idempotent. Returns `200` with the full account state.
+
+### `DELETE /api/account/saved/:kind/:id`
+
+- Uses the same `kind` and `id` validation as `PUT`; unknown values return `400`.
+- Returns `404 { "error": "That item is not saved." }` when the item is not saved for this user.
+- Removes the item and returns `200` with the full account state.
+
+### `PUT /api/account/progress/:stepId`
+
+- `stepId` must exist in `LAUNCH_STEPS`; otherwise `400 { "error": "Unknown launch step." }`.
+- Marks the step complete if it is not already complete. Repeated calls are idempotent. Returns `200` with the full account state.
+
+### `DELETE /api/account/progress/:stepId`
+
+- `stepId` must exist in `LAUNCH_STEPS`; otherwise `400 { "error": "Unknown launch step." }`.
+- Clears the step if it is set; clearing an already clear step also returns `200` with the full account state.
 
 ### `PATCH /api/account/servers/:id`
 
@@ -313,6 +363,12 @@ Success `200`:
 - `400 { "error": "Seed listings cannot be deleted." }` for seed listings (`is_seed = 1`). The seed check runs before ownership.
 - `403` if the signed-in user does not own a custom listing.
 - `200 { "ok": true }` on success. Foreign key cascades delete related votes, daily stats and view_seen rows.
+
+### Account data tables and deletion
+
+- `saved_items` stores one row per `(user_id, kind, item_key)` and cascades when the user row is deleted.
+- `launch_progress` stores one row per `(user_id, step_id)` and cascades when the user row is deleted.
+- `submissions` belongs to `user_id` and cascades when the user row is deleted. The `reviewed_by` reference is set to `NULL` if a reviewer is deleted.
 
 ## Staff routes
 

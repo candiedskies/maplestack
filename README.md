@@ -65,7 +65,7 @@ Development defaults:
 | `npm run dev:api` | API with `node --watch server/index.ts`. |
 | `npm run build` | Typechecks client and server, then builds the frontend to `dist/`. |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `server`. |
-| `npm test` / `npm run test:api` | Runs the 11 API tests with `node --test server/api.test.ts`. |
+| `npm test` / `npm run test:api` | Runs the 12 API tests with `node --test server/api.test.ts`. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
 | `npm run preview` | Vite preview of `dist/` on port 3000. It does not start the API. Use `npm start` for the full production app. |
 
@@ -126,10 +126,11 @@ Important production notes:
 │   ├── security.ts       # Argon2 hashing, sessions, voter cookie, IP hashing, origin check, rate limits
 │   ├── email.ts          # Resend delivery and development log mailer
 │   ├── validation.ts     # zod request schemas
-│   └── api.test.ts       # Node test suite (11 tests)
+│   └── api.test.ts       # Node test suite (12 tests)
 ├── src/
 │   ├── App.tsx           # Routes
 │   ├── main.tsx          # React entry and font imports
+│   ├── context/          # AccountContext with shared state and guest merge
 │   ├── pages/            # ProjectsPage, ResourcesPage, TopListPage, OwnersPage
 │   ├── components/       # Layout, Modal, ProjectCard, ProjectModal, SubmitServerModal, VoteButton, ThemeToggle, Logo
 │   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds
@@ -159,7 +160,8 @@ Important production notes:
 - **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`.
 - **Resources:** 16 resources and 5 launch steps in `src/data/resources.ts`.
 - **Top list:** 9 starter servers in `src/data/servers.ts`. `openDatabase()` inserts them with `INSERT OR IGNORE`, so they appear in a fresh database. Changes to seed definitions do not update rows that already exist. Staff can hide any listing; hidden listings are left out of the public top list, view tracking, redirects and votes.
-- **Browser local storage keys:** `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`.
+- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add/remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` is mounted in the app; the Account page UI arrives in Task 5 and the saved/progress UI in Task 6.
+- **Browser local storage keys:** `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`, `maplestack.saved.v1`.
 - **Theme boot:** `public/theme.js` sets the theme before React loads. `src/lib/theme.ts` uses the same storage key and colors.
 
 ## Styling
@@ -187,7 +189,7 @@ Last verified on 2026-12-18:
 
 - `npm run typecheck` passed.
 - `npm run build` passed.
-- `npm test` passed (11 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering and `ADMIN_EMAILS` parsing.
+- `npm test` passed (12 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, `ADMIN_EMAILS` parsing, account saved items, launch progress and guest merge.
 - Production CSP smoke check passed under `npm start`: the response header allows `https://api.github.com`, and the production bundle synced all 32 GitHub repos with 200 responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test also asserts the GitHub API source in `connect-src`.
 
 There are no frontend unit tests, end-to-end tests, lint script or format script.

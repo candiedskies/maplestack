@@ -11,6 +11,7 @@ All notable changes to MapleStack are recorded here. The project version is `0.1
 - **Baseline history:** `7d45519` records the application and docs before Phase 1 changes.
 - **Phase 1 Task 2 — no-DNS listing model:** removed `server/verify.ts`, claim and verify routes, the pending-listing cap, the analytics verification gate, DNS/Verified UI and the `verified` column. The startup migration rebuilds old `servers` tables with `hidden_at`, drops `claims`, keeps rows and owner links, and checks foreign keys. Confirmed accounts publish listings immediately.
 - **Phase 1 Task 3 — listing management and staff moderation:** added `ADMIN_EMAILS` parsing and validation plus `isAdminEmail` and `requireAdmin`; owner edit at `PATCH /api/account/servers/:id`; staff hide/restore at `PATCH /api/admin/servers/:id/visibility` and delete at `DELETE /api/admin/servers/:id`; account API rename to `/api/account/*` with state `{ user, servers, isAdmin }` and `hidden` on owned servers. Hidden listings are filtered from the toplist (`votedAt` included), view tracking, votes and `/api/go/:id`. Tags now keep the first 4 after trim and case-insensitive dedupe without rejecting extra or empty entries; only the kept tags face the 24-character limit. Owner edit and delete check seed listings before ownership, so seeds return `400`. Updated the old `/owners` API client and state field names; added tests for owner edit, duplicate edit, non-owner `403`, staff moderation, hidden filtering including `votedAt`, seed edit/delete `400` and `ADMIN_EMAILS` validation. Docs updated.
+- **Phase 1 Task 4 — account state, saved items, launch progress and shared context:** added `saved_items`, `launch_progress` and `submissions` tables. `GET /api/account/state` now returns `{ user, servers, saved: { projects, resources }, progress, submissions, isAdmin }`. Added `POST /api/account/merge` for guest saves and progress, `PUT/DELETE /api/account/saved/:kind/:id` and `PUT/DELETE /api/account/progress/:stepId`; direct writes validate catalog keys and step ids (`400` for unknown), while merge ignores unknown and non-string guest values and is idempotent. Added `AccountProvider` around the app routes. It loads `/api/account/state`, treats `401` as guest, persists guest saves in `maplestack.saved.v1` and guest progress in `maplestack.launchPath.v1`, and exposes account actions plus `applyLocal`, which merges guest data and clears guest keys only after a successful merge. Added API tests for auth guards, add/remove, isolation, merge idempotence, unknown keys, submissions shape and cascade deletion. Docs updated.
 
 ## [0.1.0] - 2026-12-18
 
@@ -43,7 +44,7 @@ All notable changes to MapleStack are recorded here. The project version is `0.1
 
 ### Verified
 
-Phase 1 Task 3 checks on 2026-12-18: `npm test` passed (11 tests, 0 failures), `npm run typecheck` passed and `npm run build` passed. Earlier CSP/browser checks below remain historical records.
+Phase 1 Task 4 checks on 2026-12-18: `npm test` passed (12 tests, 0 failures), `npm run typecheck` passed and `npm run build` passed. Earlier CSP/browser checks below remain historical records.
 
 On 2026-12-18, from the project root on Node `v24.22.1`:
 

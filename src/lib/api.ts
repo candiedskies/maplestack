@@ -3,6 +3,7 @@ import type {
   AnalyticsResponse,
   AuthUser,
   PublicServer,
+  SavedKind,
   ServerDraft,
   ToplistResponse,
   VoteResponse,
@@ -153,6 +154,45 @@ export const api = {
 
   getAccountState(): Promise<AccountState> {
     return request<AccountState>('/api/account/state');
+  },
+
+  mergeAccount(payload: {
+    projects: string[];
+    resources: string[];
+    progress: string[];
+  }): Promise<AccountState> {
+    return request<AccountState>('/api/account/merge', {
+      method: 'POST',
+      body: jsonBody(payload),
+    });
+  },
+
+  addSavedItem(kind: SavedKind, id: string): Promise<AccountState> {
+    return request<AccountState>(
+      `/api/account/saved/${encodeId(kind)}/${encodeId(id)}`,
+      { method: 'PUT' },
+    );
+  },
+
+  removeSavedItem(kind: SavedKind, id: string): Promise<AccountState> {
+    return request<AccountState>(
+      `/api/account/saved/${encodeId(kind)}/${encodeId(id)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  setStep(stepId: string): Promise<AccountState> {
+    return request<AccountState>(
+      `/api/account/progress/${encodeId(stepId)}`,
+      { method: 'PUT' },
+    );
+  },
+
+  clearStep(stepId: string): Promise<AccountState> {
+    return request<AccountState>(
+      `/api/account/progress/${encodeId(stepId)}`,
+      { method: 'DELETE' },
+    );
   },
 
   addServer(draft: ServerDraft): Promise<PublicServer> {

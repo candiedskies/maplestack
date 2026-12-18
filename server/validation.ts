@@ -101,3 +101,21 @@ export const listingSchema = z.object({
 export const visibilitySchema = z.object({
   hidden: z.boolean(),
 });
+
+const mergeListSchema = z
+  .array(z.unknown())
+  .optional()
+  .default([])
+  .transform((items) => [
+    ...new Set(
+      items.filter(
+        (item): item is string => typeof item === 'string' && item.length > 0,
+      ),
+    ),
+  ]);
+
+export const mergeAccountSchema = z.object({
+  projects: mergeListSchema,
+  resources: mergeListSchema,
+  progress: mergeListSchema,
+});

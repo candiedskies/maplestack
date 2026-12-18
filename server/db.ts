@@ -130,6 +130,38 @@ CREATE TABLE IF NOT EXISTS view_seen (
   PRIMARY KEY (server_id, visitor_hash, day)
 );
 CREATE INDEX IF NOT EXISTS idx_view_seen_day ON view_seen(day);
+
+CREATE TABLE IF NOT EXISTS saved_items (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('project', 'resource')),
+  item_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, kind, item_key)
+);
+CREATE INDEX IF NOT EXISTS idx_saved_items_user ON saved_items(user_id);
+
+CREATE TABLE IF NOT EXISTS launch_progress (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  step_id TEXT NOT NULL,
+  completed_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, step_id)
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('project', 'resource')),
+  target_key TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  staff_note TEXT,
+  created_at INTEGER NOT NULL,
+  reviewed_at INTEGER,
+  reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_submissions_user ON submissions(user_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_pending_target
+  ON submissions(kind, target_key) WHERE status = 'pending';
 `;
 
 export function utcDay(ms: number): string {

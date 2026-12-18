@@ -159,9 +159,32 @@ export interface AccountServer extends PublicServer {
   hidden: boolean;
 }
 
+export type SavedKind = 'project' | 'resource';
+
+export interface SavedItems {
+  projects: string[];
+  resources: string[];
+}
+
+export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AccountSubmission {
+  id: string;
+  kind: SavedKind;
+  targetKey: string;
+  payload: Record<string, unknown>;
+  status: SubmissionStatus;
+  staffNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
 export interface AccountState {
   user: AuthUser;
   servers: AccountServer[];
+  saved: SavedItems;
+  progress: string[];
+  submissions: AccountSubmission[];
   isAdmin: boolean;
 }
 

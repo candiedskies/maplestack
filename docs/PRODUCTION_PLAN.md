@@ -178,12 +178,12 @@ Delete:
 
 ### Task 4: Account state, saved items, launch progress and shared context
 - **Files:** `server/db.ts`, `server/app.ts`, `server/validation.ts`, `server/api.test.ts`, `src/types.ts`, `src/lib/api.ts`, `src/context/AccountContext.tsx`, `src/App.tsx`, `src/lib/storage.ts`.
-- [ ] Create `saved_items`, `launch_progress` and `submissions` tables.
-- [ ] Extend `GET /api/account/state` to return `{ user, servers, isAdmin, saved: { projects, resources }, progress, submissions }`. `submissions` is an empty list until Task 7 adds submission routes.
-- [ ] Add `POST /api/account/merge`, `PUT/DELETE /api/account/saved/:kind/:id`, and `PUT/DELETE /api/account/progress/:stepId`. Validate project keys against `PROJECTS`, resource keys against `RESOURCES`, and step ids against `LAUNCH_STEPS`. Reject unknown values in direct writes with `400`; merge ignores unknown values so old guest data cannot block sign-in.
-- [ ] Add `AccountProvider` around the app routes. It fetches `/api/account/state`, treats `401` as guest, exposes account state and actions, and stores guest saved items in `maplestack.saved.v1` and guest progress in `maplestack.launchPath.v1`. It exposes a merge action that unions guest data into the account and clears guest keys only after success.
-- [ ] Test user isolation, add/remove, merge idempotence, unknown keys, unauth `401`, and cascade delete of saved items and progress when the user row is deleted.
-- [ ] Check: `npm test` and `npm run typecheck` pass. The Account page consumes this context in Task 5; the full guest-merge browser check runs in Task 6.
+- [x] Create `saved_items`, `launch_progress` and `submissions` tables.
+- [x] Extend `GET /api/account/state` to return `{ user, servers, isAdmin, saved: { projects, resources }, progress, submissions }`. `submissions` is an empty list until Task 7 adds submission routes.
+- [x] Add `POST /api/account/merge`, `PUT/DELETE /api/account/saved/:kind/:id`, and `PUT/DELETE /api/account/progress/:stepId`. Validate project keys against `PROJECTS`, resource keys against `RESOURCES`, and step ids against `LAUNCH_STEPS`. Reject unknown values in direct writes with `400`; merge ignores unknown values so old guest data cannot block sign-in.
+- [x] Add `AccountProvider` around the app routes. It fetches `/api/account/state`, treats `401` as guest, exposes account state and actions, and stores guest saved items in `maplestack.saved.v1` and guest progress in `maplestack.launchPath.v1`. It exposes a merge action that unions guest data into the account and clears guest keys only after success.
+- [x] Test user isolation, add/remove, merge idempotence, unknown keys, unauth `401`, and cascade delete of saved items and progress when the user row is deleted.
+- [x] Check: `npm test` and `npm run typecheck` pass. The Account page consumes this context in Task 5; the full guest-merge browser check runs in Task 6.
 
 ### Task 5: Replace Owners with Account
 - **Files:** `src/App.tsx`, `src/components/Layout.tsx`, `src/pages/OwnersPage.tsx` (replace with `AccountPage.tsx`), `src/components/SubmitServerModal.tsx`, `src/lib/api.ts`, `server/app.ts`, `server/api.test.ts`, `src/data/resources.ts`, `docs/API.md`.
