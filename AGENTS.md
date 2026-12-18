@@ -1,0 +1,163 @@
+# AGENTS.md
+
+Working guide for coding agents who take over MapleStack. Read this file, [README.md](README.md), [docs/HANDOFF.md](docs/HANDOFF.md) and [docs/API.md](docs/API.md) before you change code.
+
+## Verified baseline (2026-12-18)
+
+These commands passed on Node `v24.22.1` / npm `11.19.1` from the project root:
+
+```bash
+npm run typecheck
+npm run build
+npm test
+```
+
+Results: typecheck passed, build passed, 8 API tests passed with 0 failures.
+
+Production CSP smoke check (2026-12-18): after adding `https://api.github.com` to `connectSrc`, `npm run build` and `npm test` passed again. `npm start` served `connect-src 'self' https://api.github.com`; the production bundle loaded and **Sync GitHub** synced all 32 repos with `200` responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test asserts this `connect-src` allowlist.
+
+State at handoff:
+
+- All current app files were untracked in git during this pass. Existing history is `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. Do not assume the working tree is clean.
+- No commit, push or deploy was made during the documentation pass. Ask the user before any commit, push, deploy or destructive data change.
+- `data/` is gitignored and was left clean of test accounts: `users`, `sessions`, `auth_tokens`, `claims`, `votes` and `voter_totals` had 0 rows; `servers` had 9 seed rows; `daily_stats` had 9 rows; `view_seen` had 27 rows. A fresh database re-seeds the 9 starter servers automatically.
+- Do not copy `data/.dev-secret` or a real database when exporting the project unless the user explicitly wants to migrate data.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Install exactly from lockfile | `npm ci` |
+| Frontend dev server (port 3000, proxies `/api` to 8787) | `npm run dev` |
+| API dev server (port 8787, watch mode) | `npm run dev:api` |
+| Typecheck client and server | `npm run typecheck` |
+| Build production frontend to `dist/` | `npm run build` |
+| Run API tests | `npm test` |
+| Production server (serves `dist/` and API) | `npm start` |
+
+- There is no lint or format script. There are no frontend tests.
+- `npm test` creates temporary databases and uses mock email and DNS. It does not touch `data/maplestack.db` or real networks.
+- Run the smallest check that covers your change. For server logic, run `npm test` and `npm run typecheck`. For builds, CSS or routing, run `npm run build`. For a docs-only change, verify links and facts.
+- The server reads `process.env` only and does **not** load `.env` files. Export variables in the shell or set them in the host environment.
+- `npm run preview` does not proxy `/api`; use `npm start` for a full production check.
+
+## Architecture map
+
+### Backend (`server/`)
+
+- `index.ts` — starts the Hono app with `@hono/node-server`, logs the dev email hint, handles `SIGINT`/`SIGTERM` with graceful shutdown and an 8-second exit timer.
+- `app.ts` — all routes and middleware. Public top list, voting, view tracking, redirect tracking, owner accounts, auth tokens, listings, claims, DNS verification, analytics and deletion. `createApp(config, options)` accepts injected `mailer` and `txtResolver` for tests.
+- `config.ts` — reads and validates environment values. Production requires `APP_SECRET` (>= 32 chars), HTTPS `APP_BASE_URL` origin, `RESEND_API_KEY`, `EMAIL_FROM`. Production sets `serveFrontend`, `secureCookies`, and `__Host-` cookie names.
+- `db.ts` — SQLite schema, WAL/foreign keys/busy timeout, seed insert, pruning, legacy migration and row mapping.
+- `security.ts` — Argon2 hashing, SHA-256 session token hashes, signed voter cookie, HMAC IP/email fingerprints, origin check, in-memory rate-limit buckets.
+- `email.ts` — Resend `POST https://api.resend.com/emails` with 8s timeout when a key is set; development log mailer otherwise.
+- `verify.ts` — builds `_maplestack.<hostname>` TXT record details and checks TXT values with a 5s timeout.
+- `validation.ts` — zod schemas for auth and listing payloads.
+- `api.test.ts` — 8 API tests covering public API, content type, origin checks, rate limits, owner auth, confirmation, reset, listings, DNS verification, analytics, voting, ownership boundaries and production config.
+
+### Frontend (`src/`)
+
+- `App.tsx` — routes: `/`, `/resources`, `/toplist`, `/owners`, `/owners/confirm`, `/owners/reset`; unknown paths redirect to `/`.
+- `components/Layout.tsx` — header, navigation, theme toggle, footer; scrolls to top on path change.
+- `pages/ProjectsPage.tsx` — local project list (`src/data/projects.ts` + `repoStats.json`), filters/sort/search, 12-card pages, client-side GitHub sync cached in local storage, project modal.
+- `pages/ResourcesPage.tsx` — resources and launch path from `src/data/resources.ts`; launch progress saved in local storage.
+- `pages/TopListPage.tsx` — fetches `/api/toplist`, tracks views once, renders podium when no controls are active, ranks list rows, handles voting, cooldown timers and toasts.
+- `pages/OwnersPage.tsx` — all owner auth screens (`checking`, sign in, register, forgot password, check email, confirmation, reset) and dashboard (owned listings, claimable listings, verification panels, analytics panel, delete confirmation, submit modal, toast).
+- `components/SubmitServerModal.tsx` — client-side validation of listing fields and confirmation checkbox; calls `onSubmit` from `OwnersPage`.
+- `components/VoteButton.tsx` — voted/cooling state with `aria-disabled="true"`, and busy state (`Voting…`).
+- `components/Modal.tsx` — portal to `document.body`, focus on open, `Escape` close, Tab focus trap, body scroll lock, focus restore.
+- `components/ProjectCard.tsx`, `components/ProjectModal.tsx`, `components/Logo.tsx`, `components/ThemeToggle.tsx`.
+- `lib/api.ts` — typed same-origin `fetch` wrapper; `ApiError` carries `status`, `code`, `retryAfterSeconds`. Use it for API calls instead of raw `fetch`.
+- `lib/format.ts`, `lib/storage.ts`, `lib/theme.ts` — formatting, safe local-storage JSON helpers, theme read/apply/save.
+
+### Styles (`src/styles/`)
+
+- `src/styles.css` import order: `base.css`, `projects.css`, `modals.css`, `resources.css`, `toplist.css`, `owners.css`, `responsive.css`, `dark.css`.
+- `base.css` — MapleStory palette tokens, fonts, reset, shared layout, buttons, forms, header, footer, animations. This is the only token source.
+- Page files hold page/component styles only. Do not add new shared tokens in page files.
+- `responsive.css` holds media queries for all pages, including owner breakpoints at 1040/720/520 px and tablet/mobile rules.
+- `dark.css` is the theme override layer and must stay last.
+- `maple.css` was intentionally removed. Do not recreate it.
+- Fonts: Fredoka (display), Nunito (body), Pixelify Sans (pixel labels), JetBrains Mono (mono), imported in `src/main.tsx`.
+
+## Invariants and conventions
+
+### API and security
+
+- Every state-changing `/api/*` request (`POST`, `PUT`, `PATCH`, `DELETE`) must have an `Origin` header that matches the request `Host` (same origin, HTTPS only in production) or is listed in `APP_ORIGINS`. Keep this middleware when adding routes. The frontend `api.ts` wrapper sends same-origin requests with `credentials: 'same-origin'`.
+- JSON request bodies must use `Content-Type: application/json` (parameters such as `charset=utf-8` are allowed). Missing or other content types return `415`. Body limit is 32 KiB (`413` otherwise).
+- All `/api/*` responses get `Cache-Control: no-store`.
+- `secureHeaders` applies site-wide, including static files. The CSP `connect-src` allows `'self'` and `https://api.github.com` for the Projects page GitHub sync. If client code needs a new external host (fetch, images, fonts, frames), update the CSP in `server/app.ts` and allow only the exact origin.
+- Session tokens are random 32-byte base64url values; only SHA-256 hashes are stored. Session TTL is 14 days. Production uses `__Host-` cookies, `Secure`, `HttpOnly`, `SameSite=Lax`.
+- Voter identity is a signed `httpOnly` cookie valid for 400 days. It is not the same as an owner session. Changing `APP_SECRET` changes derived voter/IP/email keys; set a stable value in production.
+- Email confirmation and reset tokens are 32-byte base64url values (43 chars), stored hashed. Only the newest token per user and purpose stays valid. Confirm tokens live 24 hours; reset tokens live 1 hour. Confirming or resetting consumes the token; password reset also deletes all sessions for that user and confirms an unconfirmed email.
+- Password rules: 12–128 characters. Passwords must not include the email local part (case-insensitive) when the local part has 4 or more characters. Email addresses are trimmed and lowercased.
+- `auth_tokens` and `sessions` are pruned on startup and when tokens are issued. Raw `votes` and `view_seen` are pruned to a 48-hour window during view/vote tracking. `voter_totals`, `daily_stats` and server vote counters are cumulative.
+- Rate limits are in memory in `server/security.ts`. They are per process and reset on restart. They are not shared across replicas.
+- Never redirect to a stored URL without `toHttpUrl()`. `GET /api/go/:id` must stay limited to `http`/`https`.
+- Listing IDs are slug + `-` + 6 random hex chars. Website uniqueness is enforced by a case-insensitive unique index, and app logic checks before insert.
+- Seed listings (`is_seed = 1`) cannot be deleted. Owners can delete only their own custom listings. Deleting a server cascades votes, daily stats, view_seen and claims.
+- Seed rows are inserted with `INSERT OR IGNORE`. Updating objects in `src/data/servers.ts` will **not** change rows in an existing database. Write an explicit migration or seed refresh if seed content changes.
+- Schema changes must be idempotent. There is no migration framework. Example: `openDatabase()` checks `PRAGMA table_info(users)` and adds `email_verified_at` if missing, marking old accounts verified with `created_at`.
+- Email delivery errors are logged in `deliverEmail()` and swallowed. Registration still returns `201` and unknown/known resend or forgot calls return generic `202` replies to avoid account enumeration. Keep these generic replies.
+- `POST /api/servers/:id/vote` limit order: 60 attempts / 10 min per IP; then 24-hour cooldown per voter+server, 8 accepted votes per day per IP+server, 30 accepted votes per hour per IP. When a vote is blocked, set `Retry-After` and return `{error, code, retryAfterSeconds}` with `429`.
+
+### Frontend behavior
+
+- **Toasts must portal to `document.body`.** `.page` runs `pageIn` with a `translateY` transform for 0.35 seconds. A `position: fixed` toast inside `.page` is anchored to the animated page, not the viewport, and jumps. Keep `createPortal(..., document.body)` in `TopListPage.tsx` and `OwnersPage.tsx`. Modal already portals to `document.body`.
+- `.toast` in `modals.css` uses `width: max-content`, `max-width: min(560px, calc(100% - 28px))`, `overflow-wrap: anywhere`. Keep the viewport clamp and wrapping so narrow screens keep 14 px side margins and long text wraps inside the box.
+- Busy buttons use `aria-disabled="true"` plus a guard in the click handler instead of native `disabled`, so focus stays put and layout does not shift. The busy vote button is not `.voted`, so `.btn[aria-disabled='true']:not(.voted)` dims it and shows `not-allowed`. Voted buttons use `.voted` and stay visually unchanged when clicked during cooldown (the handler shows a toast).
+- `VoteButton` shows a countdown when cooling. `TopListPage` refreshes the list after a `429` vote error so stale cooldown state is corrected.
+- Auth confirmation and reset routes share `OwnersPage` via `location.pathname` and `?token=`. Confirmation is attempted once per link; leaving the route resets the guard for browser Back.
+- `OwnersPage` uses request IDs in `analyticsRequest` to ignore stale analytics responses. Keep this when adding range changes or retries.
+- API calls in components go through `src/lib/api.ts`. Do not scatter raw fetch URLs in components (the GitHub API sync in `ProjectsPage` is the one deliberate external fetch).
+- Local storage keys are versioned: `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`. `public/theme.js` and `src/lib/theme.ts` must agree on the theme key and meta colors (`#FBF2DE` light, `#101a17` dark).
+- Accessibility patterns already in place: labelled dialogs and forms, `aria-pressed` on toggles/pills, `aria-busy` on busy actions, `aria-live` status toasts, `aria-hidden` on decorative icons, visible `:focus-visible` outline, reduced-motion media query. Preserve them.
+
+### CSS rules
+
+- Add new shared tokens or controls to `base.css`. Add page-specific rules to that page's file. Add responsive overrides to `responsive.css`. Add dark overrides to `dark.css`.
+- Do not reintroduce removed dead selectors or tokens without a markup use. The previous cleanup removed `maple.css`, dead tokens such as `--brown-soft` and `--blue`, and unused utility rules.
+- Keep `.btn-ghost` in `base.css`; it sets the 3 px small-button shadow geometry. Removing it changes small ghost buttons.
+- The site uses a warm MapleStory palette and pixel accents. Keep the look "less busy and more maplestory": simple surfaces, clear hierarchy, playful accents.
+- There is no visual baseline test. If you change CSS, view the affected pages at narrow and wide widths in light and dark themes.
+
+## Data model notes
+
+Tables in `server/db.ts`: `users`, `sessions`, `auth_tokens`, `servers`, `votes`, `voter_totals`, `daily_stats`, `view_seen`, `claims`.
+
+- `servers.era` allows `classic`, `postbb`, `modern`.
+- `servers.verified` is `0/1`; custom listings start `0`, seed rows start as defined in `src/data/servers.ts` (all 9 seeds are `verified: true`). Verifying a claim sets `owner_user_id` and `verified = 1`, then removes all claims for that server.
+- `available` listings in `/api/owner/state` are servers with `owner_user_id IS NULL`. This includes seeds and does not require `verified = 0`.
+- Analytics are computed from `daily_stats` in UTC day buckets, with missing days filled with zeros. `clickRate = clicks / views` or `0` when views are zero.
+- `daily_stats.votes` increments with accepted votes; `servers.votes` is the displayed cumulative count (seeds have initial demo values, new listings start at 0).
+
+## Known issues and next steps
+
+1. **Live Resend delivery is unverified.** No `RESEND_API_KEY` or verified sender was available. Tests use a fake mailer; development prints emails to the API log. Verify a real confirmation and reset email with a Resend key and verified domain.
+2. **Real DNS TXT success is unverified.** Tests use an injected resolver. Earlier checks confirmed the failure path against a real NXDOMAIN, but not a real successful TXT lookup. Verify with a domain you control and a TXT record at `_maplestack.<hostname>`.
+3. **Proxy-origin auth/vote POSTs are unverified.** When a proxy or tunnel rewrites the `Host` header, set `APP_ORIGINS` to the public origin. Do not assume state-changing calls work through a new proxy host without that variable.
+4. **No frontend tests, E2E tests, lint or format script.** Only API tests exist. If you touch complex UI state, consider adding a focused test or document manual checks.
+5. **Rate limits are per process and in memory.** A multi-replica deployment needs a shared store or sticky routing.
+6. **`.env` files are not loaded automatically.** Use host environment settings or export values before starting. If you add `.env` loading, do not change production fail-fast behavior silently.
+7. **No listing edit endpoint/UI.** Owners can add, claim, verify, view analytics and delete. Editing an existing listing is not implemented.
+8. **Minor dependency cleanup candidate:** `package.json` lists `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/dm-sans`, but `src/main.tsx` imports only Fredoka, Nunito, Pixelify Sans and JetBrains Mono. Confirm nothing else uses them before removing.
+9. **No `engines` field.** Node 24+ is required in practice. Add `engines` if the host needs a guard.
+
+## Export checklist
+
+Copy the source and config files, not generated or secret files:
+
+- Include: `src/`, `server/`, `public/`, `docs/`, `README.md`, `AGENTS.md`, `CHANGELOG.md`, `package.json`, `package-lock.json`, `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.server.json`, `.env.example`, `.gitignore`.
+- Exclude: `node_modules/`, `dist/`, `data/`, `.env`, `.env.*` (except `.env.example`), `screenshots/`.
+- The next owner runs `npm ci`, sets production variables, runs `npm run build` and `npm start` from the repository root.
+- A fresh database is created and seeded automatically. If migrating real data, back up and copy `maplestack.db` (with WAL/SHM files when present) and set the same `APP_SECRET` to keep signed voter cookies and rate-limit fingerprints stable.
+
+## Recent handoff summary
+
+- MapleStory restyle and CSS cleanup are complete: 8 stylesheets, one source of truth, `maple.css` removed, owner media queries moved to `responsive.css`.
+- Owner accounts now include email confirmation, password reset, Resend delivery, DNS TXT verification, analytics and clean error/loading states.
+- Top-list toasts portal to `document.body`; toast width/wrapping and busy vote styling were fixed and measured in the browser earlier.
+- Docs were created because the repository had no Markdown documentation files, then updated after the production CSP fix.
+- Production CSP now allows only `'self'` and `https://api.github.com` in `connect-src`; the GitHub sync was smoke-tested under `npm start` with all 32 repos returning `200`, and the production API test covers the allowlist.
+- Full API and behavior details are in [docs/API.md](docs/API.md) and [docs/HANDOFF.md](docs/HANDOFF.md).

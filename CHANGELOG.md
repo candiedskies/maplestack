@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to MapleStack are recorded here. The project version is `0.1.0`. Earlier work was not tracked in a changelog file; this record starts with the completed application state on 2026-12-18.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+
+- **Projects index (`/`):** 32 curated open MapleStory projects in 5 categories, with fallback GitHub stats from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`), search, category and language filters, sorting, paging, detail modals and browser-side GitHub stats sync cached in local storage.
+- **Resources page (`/resources`):** 16 curated resources in 6 categories and a 5-step launch path with progress saved in local storage.
+- **Top list (`/toplist`):** API-backed rankings with 9 seed servers, podium for the top three, search, era filter, sort, 24-hour per-server voting, cooldown countdowns, podium and table layouts, view tracking, and visit links through `/api/go/:id` with click tracking.
+- **Owner tools (`/owners`):** Registration with email confirmation, sign in/out, forgot password and password reset, add listing modal with validation, claim flow for unowned listings, DNS TXT website verification, 7/30/90-day analytics (views, clicks, votes, click rate, daily UTC table), and deletion of custom listings with confirmation.
+- **API server:** Hono on Node 24 with SQLite (`node:sqlite`), zod validation, Argon2 password hashing, signed voter cookie, hashed session tokens, origin checks for state-changing requests, JSON content-type enforcement, 32 KiB body limit, security headers, in-memory rate limits, generic reply flows for email actions, and graceful shutdown.
+- **Email delivery:** Resend REST API integration with a development log mailer that prints full messages, including one-time links.
+- **DNS verification:** TXT record check at `_maplestack.<hostname>` with value `maplestack-verify=<token>`, with a 5-second timeout and race-safe ownership update.
+- **Test suite:** 8 API tests using temporary databases, a fake mailer and a fake DNS resolver.
+- **Documentation:** `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md` and `docs/API.md`.
+
+### Changed
+
+- **MapleStory restyle:** moved the UI to a warm MapleStory palette with pixel accents, Fredoka/Nunito/Pixelify Sans/JetBrains Mono fonts, updated cards, controls, header/footer and light/dark themes.
+- **CSS cleanup:** reduced styles to 8 files with clear roles: `base.css` for tokens and shared rules, page files for component rules, `responsive.css` for all media queries, `dark.css` for theme overrides. Owner media queries moved to `responsive.css`. Removed dead tokens (`--brown-soft`, `--blue`), old reset rules, repeated font declarations, default borders/shadows, `background-size: auto`, redundant overrides, dead disabled selectors and the unused `select-full` class. Deleted `src/styles/maple.css`; removed the `auth-shell-single` class.
+- **Busy vote styling:** `.btn[aria-disabled='true']:not(.voted)` now dims busy vote buttons and shows `not-allowed`, while voted buttons keep their normal look.
+- **Theme boot:** `public/theme.js` applies the saved or system theme before React loads; `src/lib/theme.ts` shares the same storage key and meta theme colors.
+
+### Fixed
+
+- **Toast position during page entrance:** toasts in `TopListPage.tsx` and `OwnersPage.tsx` now portal to `document.body`. Before the fix, the `.page` entrance animation (`pageIn` with `translateY`) made fixed toasts jump with the animated page.
+- **Toast width on narrow screens:** `.toast` now uses `max-width: min(560px, calc(100% - 28px))` and `overflow-wrap: anywhere`, preventing horizontal overflow and preserving 14 px side margins at 320 px and 390 px widths.
+- **Small ghost button geometry:** restored the base `.btn-ghost` block after a cleanup check showed removing it changed small ghost button shadows from 3 px to 4 px.
+- **Production GitHub sync CSP:** added `https://api.github.com` to `connect-src` in `server/app.ts`. The Projects page **Sync GitHub** button now works under `npm start`.
+- **Auth and dashboard states:** added/confirmed email-pending screen, resend handling, invalid/expired link states, analytics loading/error states with retry, stale analytics response guard, and error banners for failed actions. Earlier browser checks confirmed error, loading and voted-cooldown behavior.
+
+### Verified
+
+On 2026-12-18, from the project root on Node `v24.22.1`:
+
+- `npm run typecheck` passed.
+- `npm run build` passed (Vite production build to `dist/`).
+- `npm test` passed: 8 tests, 0 failures.
+- Production CSP smoke check passed after the fix: `npm start` served `connect-src 'self' https://api.github.com` and `{"ok":true}` from `/api/health`. The production bundle synced all 32 GitHub repos (32 × `200` responses, 0 console errors). The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header was verified directly from the Node server. The production API test now asserts the GitHub API source in `connect-src`.
+- Earlier browser checks: toast stays fixed during `.page` animation after portaling; toast width measured at 320, 390, 520, 720 and 1440 px; busy vote button dimmed with `not-allowed`; voted buttons unchanged.
+- Local test database was cleaned of test users, sessions, tokens, claims, votes and voter totals after checks. `data/` is ignored by git.
+
+### Not verified / known issues
+
+- **Live Resend delivery:** not tested with a real API key and verified sender. Tests use a fake mailer and development logs emails.
+- **Successful real DNS TXT lookup:** not tested against a domain with a live TXT record. Tests use a fake resolver; the failure path was checked against a real NXDOMAIN.
+- **State-changing requests through a rewriting proxy without `APP_ORIGINS`:** not verified. Same-host origin checks require the `Origin` header to match `Host` or an entry in `APP_ORIGINS`.
+- **Frontend tests, E2E tests, lint and format:** no scripts or suites exist yet.

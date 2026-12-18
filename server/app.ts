@@ -1,0 +1,1285 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import type { ZodType } from 'zod';
+import { VOTE_COOLDOWN_MS, coverForName } from '../src/data/servers.ts';
+import { toHttpUrl } from '../src/lib/format.ts';
+import type {
+  AnalyticsDay,
+  AnalyticsResponse,
+  ClaimableServer,
+  OwnerServer,
+  OwnerState,
+  VerificationInfo,
+} from '../src/types.ts';
+import type { AppConfig } from './config.ts';
+import {
+  openDatabase,
+  pruneExpiredAuthTokens,
+  pruneExpiredSessions,
+  pruneTracking,
+  rowToPublicServer,
+  utcDay,
+  withTransaction,
+  type ServerRow,
+  type UserRow,
+} from './db.ts';
+import { createSecurity, type RateLimitResult } from './security.ts';
+import {
+  confirmEmailSchema,
+  emailOnlySchema,
+  listingSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+} from './validation.ts';
+import { createMailer, type EmailMessage, type Mailer } from './email.ts';
+import {
+  checkTxtVerification,
+  newVerificationToken,
+  verificationInfo,
+  type TxtResolver,
+} from './verify.ts';
+
+type SessionUser = Pick<UserRow, 'id' | 'email' | 'created_at'>;
+type AppEnv = { Variables: { user: SessionUser } };
+type VoteOutcome =
+  | { ok: true; votes: number; myVotes: number; votedAt: string }
+  | {
+      ok: false;
+      code: 'cooldown' | 'ip_limit' | 'ip_rate';
+      retryAfterSeconds: number;
+      message: string;
+    };
+
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const VOTE_IP_PER_SERVER_DAILY = 8;
+const VOTE_IP_HOURLY = 30;
+const MAX_UNVERIFIED_PER_OWNER = 5;
+const MAX_JSON_BYTES = 32 * 1024;
+const CONFIRM_TOKEN_TTL_MS = 24 * HOUR_MS;
+const RESET_TOKEN_TTL_MS = HOUR_MS;
+
+export interface CreateAppOptions {
+  txtResolver?: TxtResolver;
+  mailer?: Mailer;
+}
+
+type AuthTokenPurpose = 'confirm' | 'reset';
+
+interface AuthTokenRow {
+  user_id: string;
+  expires_at: number;
+  email: string;
+  created_at: number;
+}
+
+function newAuthToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function hashAuthToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+export function formatWait(seconds: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(seconds / 60));
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
+function slugifyServer(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28);
+  return slug || 'server';
+}
+
+function dedupeTags(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const tag = raw.trim();
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    result.push(tag);
+  }
+  return result.slice(0, 4);
+}
+
+function buildDayList(days: number, now: number): string[] {
+  const date = new Date(now);
+  const todayUtc = Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+  );
+  const result: string[] = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    result.push(new Date(todayUtc - offset * DAY_MS).toISOString().slice(0, 10));
+  }
+  return result;
+}
+
+export function createApp(
+  config: AppConfig,
+  options: CreateAppOptions = {},
+): { app: Hono<AppEnv>; db: ReturnType<typeof openDatabase> } {
+  const db = openDatabase(config.databasePath);
+  const security = createSecurity(config);
+  const sendEmail = options.mailer ?? createMailer(config);
+  pruneExpiredSessions(db, Date.now());
+  pruneExpiredAuthTokens(db, Date.now());
+
+  const app = new Hono<AppEnv>();
+
+  app.use(
+    '*',
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        connectSrc: ["'self'", 'https://api.github.com'],
+        fontSrc: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+      },
+      strictTransportSecurity: config.isProduction
+        ? 'max-age=31536000; includeSubDomains'
+        : false,
+      referrerPolicy: 'strict-origin-when-cross-origin',
+      xFrameOptions: 'DENY',
+      crossOriginOpenerPolicy: 'same-origin',
+      crossOriginResourcePolicy: 'same-origin',
+    }),
+  );
+
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: MAX_JSON_BYTES,
+      onError: (c) => c.json({ error: 'Request body is too large.' }, 413),
+    }),
+  );
+
+  // Every state-changing API call must come from this site. Cookies are also
+  // SameSite=Lax, so a cross-site page cannot vote, sign in or edit listings.
+  app.use('/api/*', async (c, next) => {
+    if (UNSAFE_METHODS.has(c.req.method)) {
+      const origin = c.req.header('origin');
+      const host = c.req.header('host') ?? '';
+      if (!origin || !security.isAllowedOrigin(origin, host)) {
+        return c.json({ error: 'Request blocked: origin not allowed.' }, 403);
+      }
+    }
+    await next();
+    c.header('Cache-Control', 'no-store');
+  });
+
+  async function readJson<T>(
+    c: Context,
+    schema: ZodType<T>,
+  ): Promise<
+    { ok: true; data: T } | { ok: false; response: Response }
+  > {
+    const contentType = (c.req.header('content-type') ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    if (contentType !== 'application/json') {
+      return {
+        ok: false,
+        response: c.json({ error: 'Send a JSON request body.' }, 415),
+      };
+    }
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return {
+        ok: false,
+        response: c.json({ error: 'Request body must be valid JSON.' }, 400),
+      };
+    }
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        response: c.json(
+          { error: parsed.error.issues[0]?.message ?? 'Check the form and try again.' },
+          400,
+        ),
+      };
+    }
+    return { ok: true, data: parsed.data };
+  }
+
+  function rateLimited(
+    c: Context,
+    result: RateLimitResult,
+    message: string,
+  ): Response {
+    c.header('Retry-After', String(result.retryAfterSeconds));
+    return c.json(
+      {
+        error: `${message} Try again in ${formatWait(result.retryAfterSeconds)}.`,
+        retryAfterSeconds: result.retryAfterSeconds,
+      },
+      429,
+    );
+  }
+
+  function issueSession(c: Context, userId: string, ipHash: string): void {
+    const token = security.createSessionToken();
+    const now = Date.now();
+    pruneExpiredSessions(db, now);
+    db.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ip_hash) VALUES (?, ?, ?, ?, ?)',
+    ).run(
+      security.hashSessionToken(token),
+      userId,
+      now,
+      now + config.sessionTtlMs,
+      ipHash,
+    );
+    security.setSessionCookie(c, token);
+  }
+
+  function storeAuthToken(
+    userId: string,
+    purpose: AuthTokenPurpose,
+    token: string,
+    now: number,
+  ): void {
+    db.prepare('DELETE FROM auth_tokens WHERE expires_at <= ?').run(now);
+    // Only the newest link for a purpose stays valid.
+    db.prepare('DELETE FROM auth_tokens WHERE user_id = ? AND purpose = ?').run(
+      userId,
+      purpose,
+    );
+    const ttl = purpose === 'confirm' ? CONFIRM_TOKEN_TTL_MS : RESET_TOKEN_TTL_MS;
+    db.prepare(
+      'INSERT INTO auth_tokens (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(hashAuthToken(token), userId, purpose, now, now + ttl);
+  }
+
+  function issueAuthToken(userId: string, purpose: AuthTokenPurpose): string {
+    const token = newAuthToken();
+    const now = Date.now();
+    withTransaction(db, () => {
+      storeAuthToken(userId, purpose, token, now);
+    });
+    return token;
+  }
+
+  function readAuthToken(
+    tokenHash: string,
+    purpose: AuthTokenPurpose,
+  ): AuthTokenRow | undefined {
+    return db
+      .prepare(
+        'SELECT t.user_id, t.expires_at, u.email, u.created_at FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.purpose = ?',
+      )
+      .get(tokenHash, purpose) as unknown as AuthTokenRow | undefined;
+  }
+
+  async function deliverEmail(
+    message: EmailMessage,
+    label: string,
+  ): Promise<void> {
+    try {
+      await sendEmail(message);
+    } catch (error) {
+      console.error(
+        `[api] Could not send ${label} email:`,
+        error instanceof Error ? error.message : 'unknown error',
+      );
+    }
+  }
+
+  function confirmationEmail(email: string, token: string): EmailMessage {
+    const link = `${config.appBaseUrl}/owners/confirm?token=${encodeURIComponent(token)}`;
+    return {
+      to: email,
+      subject: 'Confirm your MapleStack owner account',
+      text: `Confirm your email address for MapleStack owner tools:\n\n${link}\n\nThis link works once and expires in 24 hours.\nIf you did not create this account, ignore this email.\n\nMapleStack`,
+      html: `<p>Confirm your email address for MapleStack owner tools:</p><p><a href="${escapeHtml(link)}">Confirm your email</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 24 hours. If you did not create this account, ignore this email.</p><p>MapleStack</p>`,
+    };
+  }
+
+  function passwordResetEmail(email: string, token: string): EmailMessage {
+    const link = `${config.appBaseUrl}/owners/reset?token=${encodeURIComponent(token)}`;
+    return {
+      to: email,
+      subject: 'Reset your MapleStack password',
+      text: `We received a request to reset your MapleStack owner password:\n\n${link}\n\nThis link works once and expires in 1 hour.\nIf you did not ask for this, ignore this email. Your password will stay the same.\n\nMapleStack`,
+      html: `<p>We received a request to reset your MapleStack owner password:</p><p><a href="${escapeHtml(link)}">Reset your password</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Your password will stay the same.</p><p>MapleStack</p>`,
+    };
+  }
+
+  function readSessionUser(c: Context): SessionUser | null {
+    const token = security.getSessionToken(c);
+    if (!token) return null;
+    const tokenHash = security.hashSessionToken(token);
+    const row = db
+      .prepare(
+        'SELECT u.id, u.email, u.created_at, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?',
+      )
+      .get(tokenHash) as
+      | { id: string; email: string; created_at: number; expires_at: number }
+      | undefined;
+    if (!row) return null;
+    if (Number(row.expires_at) <= Date.now()) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+      return null;
+    }
+    return { id: row.id, email: row.email, created_at: Number(row.created_at) };
+  }
+
+  const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const user = readSessionUser(c);
+    if (!user) return c.json({ error: 'Sign in to continue.' }, 401);
+    c.set('user', user);
+    await next();
+  };
+
+  function findServer(id: string): ServerRow | undefined {
+    if (!id || id.length > 80) return undefined;
+    return db.prepare('SELECT * FROM servers WHERE id = ?').get(id) as
+      | ServerRow
+      | undefined;
+  }
+
+  function claimInfoFor(
+    server: ServerRow,
+    userId: string,
+  ): VerificationInfo | null {
+    const claim = db
+      .prepare('SELECT token FROM claims WHERE server_id = ? AND user_id = ?')
+      .get(server.id, userId) as { token: string } | undefined;
+    return claim ? verificationInfo(server.website, claim.token) : null;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Health and public top list                                       */
+  /* ---------------------------------------------------------------- */
+
+  app.get('/api/health', (c) => c.json({ ok: true }));
+
+  app.get('/api/toplist', (c) => {
+    const voter = security.ensureVoter(c);
+    const now = Date.now();
+    const rows = db
+      .prepare('SELECT * FROM servers ORDER BY sort_order ASC, created_at ASC')
+      .all() as unknown as ServerRow[];
+    const servers = rows.map(rowToPublicServer);
+
+    const recentVotes = db
+      .prepare(
+        'SELECT server_id, MAX(created_at) AS last_vote FROM votes WHERE voter_hash = ? AND created_at > ? GROUP BY server_id',
+      )
+      .all(voter.voterHash, now - VOTE_COOLDOWN_MS) as unknown as {
+      server_id: string;
+      last_vote: number;
+    }[];
+    const votedAt: Record<string, string> = {};
+    for (const row of recentVotes) {
+      votedAt[row.server_id] = new Date(Number(row.last_vote)).toISOString();
+    }
+    const totals = db
+      .prepare('SELECT votes FROM voter_totals WHERE voter_hash = ?')
+      .get(voter.voterHash) as { votes: number } | undefined;
+
+    return c.json({
+      servers,
+      votedAt,
+      myVotes: totals ? Number(totals.votes) : 0,
+      cooldownMs: VOTE_COOLDOWN_MS,
+    });
+  });
+
+  // One deduplicated view per visitor, per listing, per UTC day.
+  app.post('/api/toplist/view', (c) => {
+    const ipHash = security.getIpHash(c);
+    const limit = security.rateLimit(`view:${ipHash}`, 120, HOUR_MS);
+    if (!limit.allowed) return rateLimited(c, limit, 'Too many view events.');
+
+    const voter = security.ensureVoter(c);
+    const now = Date.now();
+    const day = utcDay(now);
+
+    withTransaction(db, () => {
+      const rows = db
+        .prepare('SELECT id FROM servers ORDER BY sort_order ASC')
+        .all() as unknown as { id: string }[];
+      const insertSeen = db.prepare(
+        'INSERT OR IGNORE INTO view_seen (server_id, visitor_hash, day) VALUES (?, ?, ?)',
+      );
+      const bump = db.prepare(
+        'INSERT INTO daily_stats (server_id, day, views, clicks, votes) VALUES (?, ?, 1, 0, 0) ON CONFLICT(server_id, day) DO UPDATE SET views = views + 1',
+      );
+      for (const row of rows) {
+        const result = insertSeen.run(row.id, voter.voterHash, day);
+        if (Number(result.changes) > 0) bump.run(row.id, day);
+      }
+      pruneTracking(db, now);
+    });
+
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/servers/:id/vote', (c) => {
+    const ipHash = security.getIpHash(c);
+    const limit = security.rateLimit(`vote:${ipHash}`, 60, 10 * 60 * 1000);
+    if (!limit.allowed) return rateLimited(c, limit, 'Too many vote attempts.');
+
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+
+    const voter = security.ensureVoter(c);
+    const outcome = withTransaction(db, (): VoteOutcome => {
+      const now = Date.now();
+
+      const ownRecent = db
+        .prepare(
+          'SELECT created_at FROM votes WHERE server_id = ? AND voter_hash = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1',
+        )
+        .get(
+          server.id,
+          voter.voterHash,
+          now - VOTE_COOLDOWN_MS,
+        ) as { created_at: number } | undefined;
+      if (ownRecent) {
+        return {
+          ok: false,
+          code: 'cooldown',
+          retryAfterSeconds: Math.max(
+            1,
+            Math.ceil(
+              (Number(ownRecent.created_at) + VOTE_COOLDOWN_MS - now) / 1000,
+            ),
+          ),
+          message: `You already voted for ${server.name}.`,
+        };
+      }
+
+      const ipForServer = db
+        .prepare(
+          'SELECT COUNT(*) AS count, MIN(created_at) AS oldest FROM votes WHERE server_id = ? AND ip_hash = ? AND created_at > ?',
+        )
+        .get(server.id, ipHash, now - DAY_MS) as {
+        count: number;
+        oldest: number | null;
+      };
+      if (
+        Number(ipForServer.count) >= VOTE_IP_PER_SERVER_DAILY &&
+        ipForServer.oldest !== null
+      ) {
+        return {
+          ok: false,
+          code: 'ip_limit',
+          retryAfterSeconds: Math.max(
+            1,
+            Math.ceil((Number(ipForServer.oldest) + DAY_MS - now) / 1000),
+          ),
+          message: `This connection has reached the vote limit for ${server.name}.`,
+        };
+      }
+
+      const ipGlobal = db
+        .prepare(
+          'SELECT COUNT(*) AS count, MIN(created_at) AS oldest FROM votes WHERE ip_hash = ? AND created_at > ?',
+        )
+        .get(ipHash, now - HOUR_MS) as {
+        count: number;
+        oldest: number | null;
+      };
+      if (
+        Number(ipGlobal.count) >= VOTE_IP_HOURLY &&
+        ipGlobal.oldest !== null
+      ) {
+        return {
+          ok: false,
+          code: 'ip_rate',
+          retryAfterSeconds: Math.max(
+            1,
+            Math.ceil((Number(ipGlobal.oldest) + HOUR_MS - now) / 1000),
+          ),
+          message: 'Too many votes from this connection.',
+        };
+      }
+
+      db.prepare(
+        'INSERT INTO votes (server_id, voter_hash, ip_hash, created_at) VALUES (?, ?, ?, ?)',
+      ).run(server.id, voter.voterHash, ipHash, now);
+      db.prepare(
+        'UPDATE servers SET votes = votes + 1, updated_at = ? WHERE id = ?',
+      ).run(now, server.id);
+      db.prepare(
+        'INSERT INTO voter_totals (voter_hash, votes, updated_at) VALUES (?, 1, ?) ON CONFLICT(voter_hash) DO UPDATE SET votes = votes + 1, updated_at = excluded.updated_at',
+      ).run(voter.voterHash, now);
+      db.prepare(
+        'INSERT INTO daily_stats (server_id, day, views, clicks, votes) VALUES (?, ?, 0, 0, 1) ON CONFLICT(server_id, day) DO UPDATE SET votes = votes + 1',
+      ).run(server.id, utcDay(now));
+      pruneTracking(db, now);
+
+      const updated = db
+        .prepare('SELECT votes FROM servers WHERE id = ?')
+        .get(server.id) as { votes: number };
+      const totals = db
+        .prepare('SELECT votes FROM voter_totals WHERE voter_hash = ?')
+        .get(voter.voterHash) as { votes: number };
+      return {
+        ok: true,
+        votes: Number(updated.votes),
+        myVotes: Number(totals.votes),
+        votedAt: new Date(now).toISOString(),
+      };
+    });
+
+    if (!outcome.ok) {
+      c.header('Retry-After', String(outcome.retryAfterSeconds));
+      return c.json(
+        {
+          error: `${outcome.message} Try again in ${formatWait(outcome.retryAfterSeconds)}.`,
+          code: outcome.code,
+          retryAfterSeconds: outcome.retryAfterSeconds,
+        },
+        429,
+      );
+    }
+
+    return c.json({
+      votes: outcome.votes,
+      votedAt: outcome.votedAt,
+      myVotes: outcome.myVotes,
+    });
+  });
+
+  // Outbound link tracker. Only stored http(s) URLs are ever used as targets.
+  app.get('/api/go/:id', (c) => {
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.text('Listing not found.', 404);
+    const target = toHttpUrl(server.website);
+    if (!target) return c.text('Listing link is not valid.', 404);
+
+    const ipHash = security.getIpHash(c);
+    const limit = security.rateLimit(`click:${ipHash}`, 240, HOUR_MS);
+    if (limit.allowed) {
+      const now = Date.now();
+      db.prepare(
+        'INSERT INTO daily_stats (server_id, day, views, clicks, votes) VALUES (?, ?, 0, 1, 0) ON CONFLICT(server_id, day) DO UPDATE SET clicks = clicks + 1',
+      ).run(server.id, utcDay(now));
+    }
+    return c.redirect(target, 302);
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Owner accounts                                                   */
+  /* ---------------------------------------------------------------- */
+
+  app.post('/api/auth/register', async (c) => {
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(`register:${ipHash}`, 5, HOUR_MS);
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many sign-up attempts.');
+    }
+
+    const body = await readJson(c, registerSchema);
+    if (!body.ok) return body.response;
+    const { email, password } = body.data;
+
+    const localPart = email.split('@')[0] ?? '';
+    if (localPart.length >= 4 && password.toLowerCase().includes(localPart.toLowerCase())) {
+      return c.json(
+        { error: 'Choose a password that does not include your email address.' },
+        400,
+      );
+    }
+
+    const emailLimit = security.rateLimit(
+      `register-email:${security.emailFingerprint(email)}`,
+      3,
+      HOUR_MS,
+    );
+    if (!emailLimit.allowed) {
+      return rateLimited(
+        c,
+        emailLimit,
+        'Too many sign-up attempts for this email.',
+      );
+    }
+
+    const passwordHash = await security.hashPassword(password);
+    const now = Date.now();
+    const userId = randomBytes(16).toString('hex');
+    const confirmToken = newAuthToken();
+    let created = false;
+
+    withTransaction(db, () => {
+      const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+      if (existing) return;
+      db.prepare(
+        'INSERT INTO users (id, email, password_hash, created_at, email_verified_at) VALUES (?, ?, ?, ?, NULL)',
+      ).run(userId, email, passwordHash, now);
+      storeAuthToken(userId, 'confirm', confirmToken, now);
+      created = true;
+    });
+
+    if (!created) {
+      return c.json(
+        { error: 'An account with this email already exists. Try signing in.' },
+        409,
+      );
+    }
+
+    await deliverEmail(confirmationEmail(email, confirmToken), 'confirmation');
+    return c.json(
+      { user: { email, createdAt: new Date(now).toISOString() } },
+      201,
+    );
+  });
+
+  app.post('/api/auth/login', async (c) => {
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(`login-ip:${ipHash}`, 20, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many sign-in attempts.');
+    }
+
+    const body = await readJson(c, loginSchema);
+    if (!body.ok) return body.response;
+    const { email, password } = body.data;
+
+    const emailLimit = security.rateLimit(
+      `login-email:${security.emailFingerprint(email)}`,
+      10,
+      15 * 60 * 1000,
+    );
+    if (!emailLimit.allowed) {
+      return rateLimited(c, emailLimit, 'Too many sign-in attempts.');
+    }
+
+    const user = db
+      .prepare('SELECT * FROM users WHERE email = ?')
+      .get(email) as UserRow | undefined;
+    const ok = await security.verifyPassword(
+      user ? user.password_hash : null,
+      password,
+    );
+    if (!user || !ok) {
+      return c.json({ error: 'Email or password is incorrect.' }, 401);
+    }
+    if (user.email_verified_at === null) {
+      return c.json(
+        {
+          error:
+            'Confirm your email address before signing in. Request a new link if you need one.',
+          code: 'email_unconfirmed',
+        },
+        403,
+      );
+    }
+
+    issueSession(c, user.id, ipHash);
+    return c.json({
+      user: {
+        email: user.email,
+        createdAt: new Date(Number(user.created_at)).toISOString(),
+      },
+    });
+  });
+
+  app.post('/api/auth/logout', (c) => {
+    const token = security.getSessionToken(c);
+    if (token) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(
+        security.hashSessionToken(token),
+      );
+    }
+    security.clearSessionCookie(c);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/auth/confirm/resend', async (c) => {
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(
+      `confirm-resend-ip:${ipHash}`,
+      5,
+      HOUR_MS,
+    );
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many email requests.');
+    }
+
+    const body = await readJson(c, emailOnlySchema);
+    if (!body.ok) return body.response;
+    const { email } = body.data;
+
+    const emailLimit = security.rateLimit(
+      `confirm-resend-email:${security.emailFingerprint(email)}`,
+      3,
+      15 * 60 * 1000,
+    );
+    if (!emailLimit.allowed) {
+      return rateLimited(c, emailLimit, 'Too many email requests.');
+    }
+
+    const user = db
+      .prepare('SELECT id, email_verified_at FROM users WHERE email = ?')
+      .get(email) as { id: string; email_verified_at: number | null } | undefined;
+    if (user && user.email_verified_at === null) {
+      const token = issueAuthToken(user.id, 'confirm');
+      // Do not make the reply wait for the email service, so reply time does
+      // not show whether this email has an account.
+      void deliverEmail(confirmationEmail(email, token), 'confirmation');
+    }
+    return c.json(
+      {
+        ok: true,
+        message: 'If that account needs confirmation, a new link is on the way.',
+      },
+      202,
+    );
+  });
+
+  app.post('/api/auth/confirm', async (c) => {
+    const ipHash = security.getIpHash(c);
+    const limit = security.rateLimit(
+      `confirm:${ipHash}`,
+      20,
+      15 * 60 * 1000,
+    );
+    if (!limit.allowed) {
+      return rateLimited(c, limit, 'Too many confirmation attempts.');
+    }
+
+    const body = await readJson(c, confirmEmailSchema);
+    if (!body.ok) return body.response;
+    const { token } = body.data;
+    const invalidMessage = 'This link is invalid or has expired.';
+    const tokenHash = hashAuthToken(token);
+    const now = Date.now();
+    const outcome = withTransaction(
+      db,
+      (): { ok: true; row: AuthTokenRow } | { ok: false } => {
+        const row = readAuthToken(tokenHash, 'confirm');
+        if (!row || Number(row.expires_at) <= now) return { ok: false };
+        db.prepare(
+          'DELETE FROM auth_tokens WHERE user_id = ? AND purpose = ?',
+        ).run(row.user_id, 'confirm');
+        db.prepare(
+          'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
+        ).run(now, row.user_id);
+        return { ok: true, row };
+      },
+    );
+    if (!outcome.ok) return c.json({ error: invalidMessage }, 400);
+
+    issueSession(c, outcome.row.user_id, ipHash);
+    return c.json({
+      user: {
+        email: outcome.row.email,
+        createdAt: new Date(Number(outcome.row.created_at)).toISOString(),
+      },
+    });
+  });
+
+  app.post('/api/auth/password/forgot', async (c) => {
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(
+      `reset-request-ip:${ipHash}`,
+      5,
+      HOUR_MS,
+    );
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many reset requests.');
+    }
+
+    const body = await readJson(c, emailOnlySchema);
+    if (!body.ok) return body.response;
+    const { email } = body.data;
+
+    const emailLimit = security.rateLimit(
+      `reset-request-email:${security.emailFingerprint(email)}`,
+      3,
+      15 * 60 * 1000,
+    );
+    if (!emailLimit.allowed) {
+      return rateLimited(c, emailLimit, 'Too many reset requests.');
+    }
+
+    const message = 'If an account exists for that email, a reset link is on the way.';
+    const user = db
+      .prepare('SELECT id FROM users WHERE email = ?')
+      .get(email) as { id: string } | undefined;
+    if (user) {
+      const token = issueAuthToken(user.id, 'reset');
+      void deliverEmail(passwordResetEmail(email, token), 'password reset');
+    }
+    return c.json({ ok: true, message }, 202);
+  });
+
+  app.post('/api/auth/password/reset', async (c) => {
+    const ipHash = security.getIpHash(c);
+    const limit = security.rateLimit(
+      `reset:${ipHash}`,
+      20,
+      15 * 60 * 1000,
+    );
+    if (!limit.allowed) {
+      return rateLimited(c, limit, 'Too many password reset attempts.');
+    }
+
+    const body = await readJson(c, resetPasswordSchema);
+    if (!body.ok) return body.response;
+    const { token, password } = body.data;
+    const invalidMessage =
+      'This link is invalid or has expired. Request a new reset link.';
+    const tokenHash = hashAuthToken(token);
+    const now = Date.now();
+    const existing = readAuthToken(tokenHash, 'reset');
+    if (!existing || Number(existing.expires_at) <= now) {
+      return c.json({ error: invalidMessage }, 400);
+    }
+
+    const localPart = existing.email.split('@')[0] ?? '';
+    if (
+      localPart.length >= 4 &&
+      password.toLowerCase().includes(localPart.toLowerCase())
+    ) {
+      return c.json(
+        { error: 'Choose a password that does not include your email address.' },
+        400,
+      );
+    }
+
+    const passwordHash = await security.hashPassword(password);
+    const outcome = withTransaction(
+      db,
+      (): { email: string; userId: string; createdAt: number } | null => {
+        const fresh = readAuthToken(tokenHash, 'reset');
+        const current = Date.now();
+        if (
+          !fresh ||
+          Number(fresh.expires_at) <= current ||
+          fresh.user_id !== existing.user_id
+        ) {
+          return null;
+        }
+        db.prepare('DELETE FROM auth_tokens WHERE user_id = ?').run(
+          fresh.user_id,
+        );
+        db.prepare(
+          'UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
+        ).run(passwordHash, current, fresh.user_id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(fresh.user_id);
+        return {
+          email: fresh.email,
+          userId: fresh.user_id,
+          createdAt: Number(fresh.created_at),
+        };
+      },
+    );
+    if (!outcome) return c.json({ error: invalidMessage }, 400);
+
+    issueSession(c, outcome.userId, ipHash);
+    return c.json({
+      user: {
+        email: outcome.email,
+        createdAt: new Date(outcome.createdAt).toISOString(),
+      },
+    });
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Authenticated owner routes                                       */
+  /* ---------------------------------------------------------------- */
+
+  app.post('/api/servers', requireAuth, async (c) => {
+    const user = c.get('user');
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(`listing:${ipHash}`, 10, HOUR_MS);
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many listing changes.');
+    }
+    const userLimit = security.rateLimit(`listing-user:${user.id}`, 10, HOUR_MS);
+    if (!userLimit.allowed) {
+      return rateLimited(c, userLimit, 'Too many listing changes.');
+    }
+
+    const body = await readJson(c, listingSchema);
+    if (!body.ok) return body.response;
+    const data = body.data;
+    const website = toHttpUrl(data.website);
+    if (!website) {
+      return c.json(
+        { error: 'Enter a web address, like https://example.com.' },
+        400,
+      );
+    }
+
+    const now = Date.now();
+    const year = new Date(now).getUTCFullYear();
+    const tags = dedupeTags(data.tags);
+    let newId = '';
+    let duplicate = false;
+    let pendingLimit = false;
+
+    withTransaction(db, () => {
+      const pending = db
+        .prepare(
+          'SELECT COUNT(*) AS count FROM servers WHERE owner_user_id = ? AND verified = 0',
+        )
+        .get(user.id) as { count: number };
+      if (Number(pending.count) >= MAX_UNVERIFIED_PER_OWNER) {
+        pendingLimit = true;
+        return;
+      }
+      const existing = db
+        .prepare('SELECT id FROM servers WHERE lower(website) = lower(?)')
+        .get(website);
+      if (existing) {
+        duplicate = true;
+        return;
+      }
+
+      const base = slugifyServer(data.name);
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const candidate = `${base}-${randomBytes(3).toString('hex')}`;
+        const found = db
+          .prepare('SELECT 1 AS found FROM servers WHERE id = ?')
+          .get(candidate);
+        if (!found) {
+          newId = candidate;
+          break;
+        }
+      }
+      if (!newId) throw new Error('Could not allocate a listing id.');
+
+      const maxOrder = db
+        .prepare('SELECT COALESCE(MAX(sort_order), 0) AS value FROM servers')
+        .get() as { value: number };
+      db.prepare(
+        `INSERT INTO servers (
+          id, name, website, version, era, rates, description, tags,
+          online, online_note, votes, verified, since,
+          listed_year, cover, sort_order, owner_user_id, is_seed,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      ).run(
+        newId,
+        data.name,
+        website,
+        data.version,
+        data.era,
+        data.rates ? data.rates : null,
+        data.description,
+        JSON.stringify(tags),
+        String(year),
+        year,
+        coverForName(data.name),
+        Number(maxOrder.value) + 1,
+        user.id,
+        now,
+        now,
+      );
+      db.prepare(
+        'INSERT INTO claims (server_id, user_id, token, created_at) VALUES (?, ?, ?, ?)',
+      ).run(newId, user.id, newVerificationToken(), now);
+    });
+
+    if (pendingLimit) {
+      return c.json(
+        { error: 'Verify or remove your pending listings before adding more.' },
+        409,
+      );
+    }
+    if (duplicate) {
+      return c.json(
+        {
+          error:
+            'A listing for this website already exists. Claim the existing listing instead.',
+        },
+        409,
+      );
+    }
+
+    const row = findServer(newId);
+    if (!row) throw new Error('Listing was not created.');
+    const claim = claimInfoFor(row, user.id);
+    return c.json({ server: { ...rowToPublicServer(row), claim } }, 201);
+  });
+
+  const owner = new Hono<AppEnv>();
+  owner.use('*', requireAuth);
+
+  owner.get('/state', (c) => {
+    const user = c.get('user');
+    const ownedRows = db
+      .prepare(
+        'SELECT * FROM servers WHERE owner_user_id = ? ORDER BY sort_order ASC, created_at DESC',
+      )
+      .all(user.id) as unknown as ServerRow[];
+    const owned: OwnerServer[] = ownedRows.map((row) => ({
+      ...rowToPublicServer(row),
+      claim: Number(row.verified) === 1 ? null : claimInfoFor(row, user.id),
+    }));
+
+    const availableRows = db
+      .prepare(
+        'SELECT * FROM servers WHERE owner_user_id IS NULL ORDER BY sort_order ASC, created_at ASC',
+      )
+      .all() as unknown as ServerRow[];
+    const available: ClaimableServer[] = availableRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      website: row.website,
+      verified: Number(row.verified) === 1,
+      claim: claimInfoFor(row, user.id),
+    }));
+
+    const state: OwnerState = {
+      user: {
+        email: user.email,
+        createdAt: new Date(Number(user.created_at)).toISOString(),
+      },
+      owned,
+      available,
+    };
+    return c.json(state);
+  });
+
+  owner.post('/servers/:id/claim', (c) => {
+    const user = c.get('user');
+    const limit = security.rateLimit(`claim:${user.id}`, 30, HOUR_MS);
+    if (!limit.allowed) return rateLimited(c, limit, 'Too many claim attempts.');
+
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (server.owner_user_id && server.owner_user_id !== user.id) {
+      return c.json({ error: 'This listing already has an owner.' }, 409);
+    }
+    if (server.owner_user_id === user.id && Number(server.verified) === 1) {
+      return c.json({ claim: null });
+    }
+
+    let token = '';
+    withTransaction(db, () => {
+      const existing = db
+        .prepare('SELECT token FROM claims WHERE server_id = ? AND user_id = ?')
+        .get(server.id, user.id) as { token: string } | undefined;
+      if (existing) {
+        token = existing.token;
+        return;
+      }
+      token = newVerificationToken();
+      db.prepare(
+        'INSERT INTO claims (server_id, user_id, token, created_at) VALUES (?, ?, ?, ?)',
+      ).run(server.id, user.id, token, Date.now());
+    });
+
+    return c.json({ claim: verificationInfo(server.website, token) });
+  });
+
+  owner.post('/servers/:id/verify', async (c) => {
+    const user = c.get('user');
+    const limit = security.rateLimit(`verify:${user.id}`, 20, 10 * 60 * 1000);
+    if (!limit.allowed) return rateLimited(c, limit, 'Too many checks.');
+
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (server.owner_user_id && server.owner_user_id !== user.id) {
+      return c.json({ error: 'You do not have access to this listing.' }, 403);
+    }
+
+    const claim = db
+      .prepare('SELECT token FROM claims WHERE server_id = ? AND user_id = ?')
+      .get(server.id, user.id) as { token: string } | undefined;
+    if (!claim) {
+      return c.json({ error: 'Start verification first.' }, 400);
+    }
+
+    const info = verificationInfo(server.website, claim.token);
+    const verified =
+      info.hostname !== '' &&
+      (await checkTxtVerification(
+        info.recordName,
+        claim.token,
+        options.txtResolver,
+      ));
+    if (!verified) {
+      return c.json(
+        {
+          error: `We could not find a TXT record at ${info.recordName} with value ${info.recordValue} yet. DNS changes can take a few minutes.`,
+        },
+        400,
+      );
+    }
+
+    let failure: { status: 404 | 409; error: string } | null = null;
+    withTransaction(db, () => {
+      const fresh = findServer(server.id);
+      if (!fresh) {
+        failure = { status: 404, error: 'Listing not found.' };
+        return;
+      }
+      if (fresh.owner_user_id && fresh.owner_user_id !== user.id) {
+        failure = {
+          status: 409,
+          error: 'This listing already has an owner.',
+        };
+        return;
+      }
+      const now = Date.now();
+      db.prepare(
+        'UPDATE servers SET owner_user_id = ?, verified = 1, updated_at = ? WHERE id = ?',
+      ).run(user.id, now, server.id);
+      db.prepare('DELETE FROM claims WHERE server_id = ?').run(server.id);
+    });
+
+    if (failure) {
+      const { status, error } = failure as { status: 404 | 409; error: string };
+      return c.json({ error }, status);
+    }
+    return c.json({ verified: true, serverId: server.id });
+  });
+
+  owner.get('/servers/:id/analytics', (c) => {
+    const user = c.get('user');
+    const requested = Number(c.req.query('days') ?? '30');
+    if (requested !== 7 && requested !== 30 && requested !== 90) {
+      return c.json({ error: 'Choose 7, 30 or 90 days.' }, 400);
+    }
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (server.owner_user_id !== user.id) {
+      return c.json({ error: 'You do not have access to this listing.' }, 403);
+    }
+    if (Number(server.verified) !== 1) {
+      return c.json(
+        {
+          error: 'Verify your website to unlock analytics.',
+          code: 'verification_required',
+        },
+        403,
+      );
+    }
+
+    const days = requested;
+    const dayList = buildDayList(days, Date.now());
+    const rows = db
+      .prepare(
+        'SELECT day, views, clicks, votes FROM daily_stats WHERE server_id = ? AND day >= ? AND day <= ?',
+      )
+      .all(server.id, dayList[0], dayList[dayList.length - 1]) as unknown as {
+      day: string;
+      views: number;
+      clicks: number;
+      votes: number;
+    }[];
+    const byDay = new Map(rows.map((row) => [row.day, row]));
+    const series: AnalyticsDay[] = dayList.map((day) => {
+      const match = byDay.get(day);
+      return {
+        day,
+        views: match ? Number(match.views) : 0,
+        clicks: match ? Number(match.clicks) : 0,
+        votes: match ? Number(match.votes) : 0,
+      };
+    });
+    const totals = series.reduce(
+      (sum, day) => ({
+        views: sum.views + day.views,
+        clicks: sum.clicks + day.clicks,
+        votes: sum.votes + day.votes,
+      }),
+      { views: 0, clicks: 0, votes: 0 },
+    );
+    const response: AnalyticsResponse = {
+      server: { id: server.id, name: server.name },
+      days,
+      totals: {
+        ...totals,
+        clickRate: totals.views > 0 ? totals.clicks / totals.views : 0,
+      },
+      series,
+    };
+    return c.json(response);
+  });
+
+  owner.delete('/servers/:id', (c) => {
+    const user = c.get('user');
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (server.owner_user_id !== user.id) {
+      return c.json({ error: 'You do not have access to this listing.' }, 403);
+    }
+    if (Number(server.is_seed) === 1) {
+      return c.json({ error: 'Seed listings cannot be deleted.' }, 400);
+    }
+    db.prepare('DELETE FROM servers WHERE id = ?').run(server.id);
+    return c.json({ ok: true });
+  });
+
+  app.route('/api/owner', owner);
+
+  /* ---------------------------------------------------------------- */
+  /* Fallbacks and static SPA hosting in production                   */
+  /* ---------------------------------------------------------------- */
+
+  app.all('/api', (c) => c.json({ error: 'Not found.' }, 404));
+  app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
+
+  if (config.serveFrontend) {
+    app.get('*', serveStatic({ root: './dist' }));
+    app.get('*', serveStatic({ path: './dist/index.html' }));
+  } else {
+    app.get('*', (c) =>
+      c.text('MapleStack API. Run the Vite dev server for the app.', 404),
+    );
+  }
+
+  app.onError((error, c) => {
+    console.error(
+      `[api] ${c.req.method} ${c.req.path} failed:`,
+      error instanceof Error ? error.message : 'unknown error',
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ error: 'Something went wrong. Try again.' }, 500);
+  });
+
+  return { app, db };
+}

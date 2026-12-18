@@ -1,0 +1,201 @@
+export type ProjectCategory =
+  | 'Server emulator'
+  | 'Client'
+  | 'Developer tool'
+  | 'Library'
+  | 'AI & research';
+
+export interface RepoStats {
+  stars: number;
+  forks: number;
+  issues: number;
+  language: string;
+  license: string | null;
+  createdAt: string;
+  pushedAt: string;
+  archived: boolean;
+  homepage: string | null;
+}
+
+export interface RepoSnapshotFile {
+  snapshotAt: string;
+  source: string;
+  stats: Record<string, RepoStats>;
+}
+
+export interface ProjectSeed {
+  repo: string;
+  name: string;
+  category: ProjectCategory;
+  version: string;
+  summary: string;
+  why: string;
+  goodFor: string[];
+  tags: string[];
+}
+
+export interface Project extends ProjectSeed {
+  id: string;
+  owner: string;
+  stats: RepoStats;
+}
+
+export type ProjectStatus = 'archived' | 'active' | 'recent' | 'quiet';
+
+export type ResourceCategory =
+  | 'Start here'
+  | 'WZ & data'
+  | 'Client dev'
+  | 'Server dev'
+  | 'Communities'
+  | 'Reference';
+
+export interface Resource {
+  id: string;
+  title: string;
+  provider: string;
+  url: string;
+  category: ResourceCategory;
+  type: string;
+  description: string;
+  tags: string[];
+}
+
+export interface StepLink {
+  label: string;
+  href?: string;
+  to?: string;
+}
+
+export interface LaunchStep {
+  id: string;
+  title: string;
+  description: string;
+  links: StepLink[];
+}
+
+export type ServerEra = 'classic' | 'postbb' | 'modern';
+
+export type CoverKey =
+  | 'gold'
+  | 'royal'
+  | 'berry'
+  | 'ink'
+  | 'ocean'
+  | 'sky'
+  | 'ember'
+  | 'lime'
+  | 'violet';
+
+export interface ServerListing {
+  id: string;
+  name: string;
+  website: string;
+  version: string;
+  era: ServerEra;
+  rates?: string;
+  description: string;
+  tags: string[];
+  online: number | null;
+  onlineNote?: string;
+  votes: number;
+  verified: boolean;
+  since?: string;
+  listedYear: number;
+  cover: CoverKey;
+  order: number;
+  isCustom?: boolean;
+}
+
+/* Public API and owner dashboard types */
+
+export interface PublicServer {
+  id: string;
+  name: string;
+  website: string;
+  version: string;
+  era: ServerEra;
+  rates?: string;
+  description: string;
+  tags: string[];
+  online: number | null;
+  onlineNote?: string;
+  votes: number;
+  verified: boolean;
+  since?: string;
+  listedYear: number;
+  cover: CoverKey;
+  order: number;
+  isCustom: boolean;
+}
+
+export interface ToplistResponse {
+  servers: PublicServer[];
+  votedAt: Record<string, string>;
+  myVotes: number;
+  cooldownMs: number;
+}
+
+export interface VoteResponse {
+  votes: number;
+  votedAt: string;
+  myVotes: number;
+}
+
+export interface ServerDraft {
+  name: string;
+  website: string;
+  version: string;
+  era: ServerEra;
+  rates: string;
+  description: string;
+  tags: string[];
+}
+
+export interface AuthUser {
+  email: string;
+  createdAt: string;
+}
+
+export interface VerificationInfo {
+  hostname: string;
+  recordName: string;
+  recordValue: string;
+}
+
+export interface OwnerServer extends PublicServer {
+  claim: VerificationInfo | null;
+}
+
+export interface ClaimableServer {
+  id: string;
+  name: string;
+  website: string;
+  verified: boolean;
+  claim: VerificationInfo | null;
+}
+
+export interface OwnerState {
+  user: AuthUser;
+  owned: OwnerServer[];
+  available: ClaimableServer[];
+}
+
+export interface AnalyticsDay {
+  day: string;
+  views: number;
+  clicks: number;
+  votes: number;
+}
+
+export interface AnalyticsResponse {
+  server: { id: string; name: string };
+  days: number;
+  totals: {
+    views: number;
+    clicks: number;
+    votes: number;
+    clickRate: number;
+  };
+  series: AnalyticsDay[];
+}
