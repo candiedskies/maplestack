@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUpRight,
-  BadgeCheck,
   Check,
   ChevronDown,
   Crown,
@@ -44,12 +43,6 @@ const PODIUM_LABELS: Record<number, string> = {
 
 type EraFilter = 'all' | ServerEra;
 type SortKey = 'rank' | 'newest' | 'name';
-
-function verifiedTitle(server: PublicServer): string {
-  return server.isCustom
-    ? 'Owner verified with a DNS TXT record'
-    : "Checked against the server's public site";
-}
 
 interface PodiumCardProps {
   server: PublicServer;
@@ -106,14 +99,6 @@ function PodiumCard({
 
         <div className="podium-name-row">
           <h3>{server.name}</h3>
-          {server.verified ? (
-            <span className="verified-mark" title={verifiedTitle(server)}>
-              <BadgeCheck size={19} aria-hidden="true" />
-              <span className="sr-only">Verified listing</span>
-            </span>
-          ) : (
-            <span className="mini-tag">Unverified</span>
-          )}
         </div>
 
         <p className="podium-desc">{server.description}</p>
@@ -619,17 +604,6 @@ export function TopListPage() {
                       <div className="server-main-copy">
                         <div className="server-name-line">
                           <h3>{server.name}</h3>
-                          {server.verified ? (
-                            <span
-                              className="verified-mark"
-                              title={verifiedTitle(server)}
-                            >
-                              <BadgeCheck size={17} aria-hidden="true" />
-                              <span className="sr-only">Verified listing</span>
-                            </span>
-                          ) : (
-                            <span className="mini-tag">Unverified</span>
-                          )}
                         </div>
 
                         <p className="server-desc">{server.description}</p>
@@ -703,7 +677,8 @@ export function TopListPage() {
               Votes are counted on the server. Starter votes are demo values;
               new listings start at 0. Player counts are public snapshots
               (hover a count for its source and date), not live numbers.
-              Owner-added listings pass a DNS TXT check.
+              Listings are added by confirmed accounts, and staff can remove
+              abusive entries.
             </span>
           </p>
         </div>

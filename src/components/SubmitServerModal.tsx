@@ -183,13 +183,11 @@ export function SubmitServerModal({
       <header className="submit-head">
         <div className="modal-chips">
           <span className="cat-chip cat-client">Owner listing</span>
-          <span className="mini-tag">DNS verified</span>
         </div>
         <h2 id="submit-server-title">List your server</h2>
         <p>
-          Add a world to the top list. New listings start unverified and have no
-          player count until you claim them. Verify your website with a DNS TXT
-          record to show the verified badge and unlock analytics.
+          Add a world to the top list. New listings go live at once and appear
+          on the public list.
         </p>
       </header>
 
@@ -430,8 +428,8 @@ export function SubmitServerModal({
         </div>
 
         <p className="form-footnote">
-          New listings are unverified until checked. No game files or client
-          downloads are accepted here.
+          New listings go live at once. No game files or client downloads are
+          accepted here.
         </p>
       </form>
     </Modal>

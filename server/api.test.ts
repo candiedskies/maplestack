@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createApp, formatWait } from './app.ts';
 import { loadConfig, type AppConfig } from './config.ts';
+import { openDatabase } from './db.ts';
 import type { EmailMessage, Mailer } from './email.ts';
-import type { TxtResolver } from './verify.ts';
 
 const SEED_COUNT = 9;
 const SECRET = 'test-app-secret-0123456789abcdefghijklmnopqrstuvwxyz';
@@ -20,7 +21,6 @@ interface TestApp {
 }
 
 interface SetupOptions {
-  txtResolver?: TxtResolver;
   mailer?: Mailer;
 }
 
@@ -53,10 +53,7 @@ function setupApp(
     (async (message) => {
       sent.push(message);
     });
-  const { app, db } = createApp(config, {
-    txtResolver: options.txtResolver,
-    mailer,
-  });
+  const { app, db } = createApp(config, { mailer });
   return {
     app,
     db,
@@ -155,18 +152,12 @@ interface PublicServerShape {
   name: string;
   website: string;
   votes: number;
-  verified: boolean;
   isCustom: boolean;
 }
 
 interface OwnerStateShape {
   user: { email: string };
-  owned: (PublicServerShape & {
-    claim: { recordName: string; recordValue: string } | null;
-  })[];
-  available: (PublicServerShape & {
-    claim: { recordName: string; recordValue: string } | null;
-  })[];
+  owned: PublicServerShape[];
 }
 
 interface AnalyticsShape {
@@ -466,6 +457,13 @@ test('owner accounts: email confirmation, login, logout and state guards', async
     );
     assert.equal(client.cookies.has('maplestack_session'), false);
 
+    const unconfirmedListing = await client.request('/api/servers', {
+      method: 'POST',
+      body: listingDraft(1),
+    });
+    assert.equal(unconfirmedListing.status, 401);
+    assert.equal(client.cookies.has('maplestack_session'), false);
+
     const badToken = await confirmEmailWithToken(
       client,
       'not-a-real-token',
@@ -519,7 +517,6 @@ test('owner accounts: email confirmation, login, logout and state guards', async
     const stateBody = await readJson<OwnerStateShape>(state);
     assert.equal(stateBody.user.email, 'owner1@example.com');
     assert.deepEqual(stateBody.owned, []);
-    assert.equal(stateBody.available.length, SEED_COUNT);
 
     const logout = await client.request('/api/auth/logout', { method: 'POST' });
     assert.equal(logout.status, 200);
@@ -545,18 +542,8 @@ test('owner accounts: email confirmation, login, logout and state guards', async
   }
 });
 
-test('listings, DNS verification, analytics, votes and ownership boundaries', async () => {
-  let txtValue: string | null = null;
-  let resolveHook: (() => void) | null = null;
-  let lastRecordName: string | null = null;
-  const resolver: TxtResolver = async (recordName) => {
-    lastRecordName = recordName;
-    resolveHook?.();
-    if (!txtValue) throw new Error('TXT not found');
-    return [[txtValue.slice(0, 12), txtValue.slice(12)]];
-  };
-
-  const { app, db, sent, cleanup } = setupApp({}, { txtResolver: resolver });
+test('listings, analytics, votes and ownership boundaries', async () => {
+  const { app, db, sent, cleanup } = setupApp();
   try {
     const owner = createClient(app, BASE, '198.51.100.31');
     await registerConfirmed(
@@ -578,82 +565,29 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
       body: listingDraft(1),
     });
     assert.equal(firstListing.status, 201);
-    const firstBody = await readJson<{
-      server: PublicServerShape & {
-        claim: { hostname: string; recordName: string; recordValue: string };
-      };
-    }>(firstListing);
-    const customServer = firstBody.server;
+    const customServer = await readJson<PublicServerShape>(firstListing);
     assert.equal(customServer.isCustom, true);
-    assert.equal(customServer.verified, false);
-    assert.equal(customServer.claim.recordName, '_maplestack.maple-test-1.example');
-    assert.match(customServer.claim.recordValue, /^maplestack-verify=[a-f0-9]{32}$/);
+    assert.equal('verified' in customServer, false);
+
+    // A new listing is live at once and appears in the public top list.
+    const listAfterCreate = await readJson<{ servers: PublicServerShape[] }>(
+      await owner.request('/api/toplist'),
+    );
+    assert.ok(listAfterCreate.servers.some((item) => item.id === customServer.id));
+    assert.ok(listAfterCreate.servers.every((item) => !('verified' in item)));
 
     const duplicate = await owner.request('/api/servers', {
       method: 'POST',
       body: listingDraft(1),
     });
     assert.equal(duplicate.status, 409);
+    const duplicateError = (await readJson<{ error: string }>(duplicate)).error;
+    assert.match(duplicateError, /already exists/);
+    assert.doesNotMatch(duplicateError, /claim/i);
 
-    const analyticsLocked = await owner.request(
-      `/api/owner/servers/${customServer.id}/analytics?days=7`,
-    );
-    assert.equal(analyticsLocked.status, 403);
-    assert.equal(
-      (await readJson<{ code: string }>(analyticsLocked)).code,
-      'verification_required',
-    );
-
-    let state = await readJson<OwnerStateShape>(
-      await owner.request('/api/owner/state'),
-    );
-    assert.equal(state.owned.length, 1);
-    const seed = state.available[0];
-    assert.ok(seed);
-
-    const claim = await owner.request(`/api/owner/servers/${seed.id}/claim`, {
-      method: 'POST',
-    });
-    assert.equal(claim.status, 200);
-    const claimBody = await readJson<{
-      claim: { hostname: string; recordName: string; recordValue: string };
-    }>(claim);
-    assert.equal(claimBody.claim.recordName, `_maplestack.${new URL(seed.website).hostname}`);
-
-    txtValue = null;
-    const notReady = await owner.request(`/api/owner/servers/${seed.id}/verify`, {
-      method: 'POST',
-    });
-    assert.equal(notReady.status, 400);
-    assert.equal(lastRecordName, claimBody.claim.recordName);
-    assert.match(
-      (await readJson<{ error: string }>(notReady)).error,
-      /_maplestack\./,
-    );
-
-    txtValue = claimBody.claim.recordValue;
-    resolveHook = null;
-    const verified = await owner.request(`/api/owner/servers/${seed.id}/verify`, {
-      method: 'POST',
-    });
-    assert.equal(verified.status, 200);
-    assert.deepEqual(await readJson(verified), {
-      verified: true,
-      serverId: seed.id,
-    });
-    txtValue = null;
-
-    state = await readJson<OwnerStateShape>(
-      await owner.request('/api/owner/state'),
-    );
-    const ownedSeed = state.owned.find((item) => item.id === seed.id);
-    assert.ok(ownedSeed);
-    assert.equal(ownedSeed.verified, true);
-    assert.equal(ownedSeed.claim, null);
-    assert.ok(!state.available.some((item) => item.id === seed.id));
-
+    // Owners can see analytics for a new listing right away.
     const emptyAnalytics = await owner.request(
-      `/api/owner/servers/${seed.id}/analytics?days=7`,
+      `/api/owner/servers/${customServer.id}/analytics?days=7`,
     );
     assert.equal(emptyAnalytics.status, 200);
     const emptyData = await readJson<AnalyticsShape>(emptyAnalytics);
@@ -665,8 +599,24 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
       clickRate: 0,
     });
 
+    let state = await readJson<OwnerStateShape>(
+      await owner.request('/api/owner/state'),
+    );
+    assert.equal(state.owned.length, 1);
+    assert.equal(state.owned[0]?.id, customServer.id);
+    assert.equal('verified' in (state.owned[0] ?? {}), false);
+
+    // The old claim and DNS verification routes are gone.
+    for (const action of ['claim', 'verify']) {
+      const removed = await owner.request(
+        `/api/owner/servers/${customServer.id}/${action}`,
+        { method: 'POST' },
+      );
+      assert.equal(removed.status, 404);
+    }
+
     const badDays = await owner.request(
-      `/api/owner/servers/${seed.id}/analytics?days=10`,
+      `/api/owner/servers/${customServer.id}/analytics?days=10`,
     );
     assert.equal(badDays.status, 400);
 
@@ -675,15 +625,16 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
     const listBefore = await readJson<{ servers: PublicServerShape[] }>(
       await visitor.request('/api/toplist'),
     );
-    const votesBefore = listBefore.servers.find((item) => item.id === seed.id)?.votes ?? 0;
+    const votesBefore =
+      listBefore.servers.find((item) => item.id === customServer.id)?.votes ?? 0;
 
     const view = await visitor.request('/api/toplist/view', { method: 'POST' });
     assert.equal(view.status, 200);
-    const click = await visitor.request(`/api/go/${seed.id}`);
+    const click = await visitor.request(`/api/go/${customServer.id}`);
     assert.equal(click.status, 302);
     assert.ok(click.headers.get('location')?.startsWith('http'));
 
-    const vote = await visitor.request(`/api/servers/${seed.id}/vote`, {
+    const vote = await visitor.request(`/api/servers/${customServer.id}/vote`, {
       method: 'POST',
     });
     assert.equal(vote.status, 200);
@@ -691,9 +642,10 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
     assert.equal(voteBody.votes, votesBefore + 1);
     assert.equal(voteBody.myVotes, 1);
 
-    const repeatVote = await visitor.request(`/api/servers/${seed.id}/vote`, {
-      method: 'POST',
-    });
+    const repeatVote = await visitor.request(
+      `/api/servers/${customServer.id}/vote`,
+      { method: 'POST' },
+    );
     assert.equal(repeatVote.status, 429);
     const repeatBody = await readJson<{ error: string; code: string }>(repeatVote);
     assert.equal(repeatBody.code, 'cooldown');
@@ -701,7 +653,7 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
     assert.doesNotMatch(repeatBody.error, /60m/);
 
     const analytics = await owner.request(
-      `/api/owner/servers/${seed.id}/analytics?days=7`,
+      `/api/owner/servers/${customServer.id}/analytics?days=7`,
     );
     assert.equal(analytics.status, 200);
     const data = await readJson<AnalyticsShape>(analytics);
@@ -717,7 +669,7 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
     assert.equal(today.clicks, 1);
     assert.equal(today.votes, 1);
 
-    // A second owner cannot read, claim, verify or delete the first owner's listing.
+    // A second account cannot read analytics or delete the first owner's listing.
     const other = createClient(app, BASE, '198.51.100.41');
     await registerConfirmed(
       other,
@@ -726,104 +678,48 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
       'Another-Long-Pass-42',
       '198.51.100.42',
     );
-    const user2 = db
+    const ownerUser = db
       .prepare('SELECT id FROM users WHERE email = ?')
-      .get('owner2@example.com') as { id: string };
+      .get('owner1@example.com') as { id: string };
 
     assert.equal(
-      (await other.request(`/api/owner/servers/${seed.id}/claim`, { method: 'POST' }))
-        .status,
-      409,
-    );
-    assert.equal(
-      (await other.request(`/api/owner/servers/${seed.id}/verify`, { method: 'POST' }))
+      (await other.request(`/api/owner/servers/${customServer.id}/analytics?days=30`))
         .status,
       403,
     );
     assert.equal(
-      (await other.request(`/api/owner/servers/${seed.id}/analytics?days=30`)).status,
-      403,
-    );
-    assert.equal(
-      (await other.request(`/api/owner/servers/${seed.id}`, { method: 'DELETE' })).status,
+      (await other.request(`/api/owner/servers/${customServer.id}`, { method: 'DELETE' }))
+        .status,
       403,
     );
     const otherState = await readJson<OwnerStateShape>(
       await other.request('/api/owner/state'),
     );
     assert.equal(otherState.owned.length, 0);
-    assert.ok(!otherState.available.some((item) => item.id === seed.id));
 
-    // Pending listing cap: five unverified listings are allowed, a sixth is not.
-    for (let index = 2; index <= 5; index += 1) {
+    // There is no pending-listing cap: more listings go live at once.
+    for (let index = 2; index <= 6; index += 1) {
       const added = await owner.request('/api/servers', {
         method: 'POST',
         body: listingDraft(index),
       });
       assert.equal(added.status, 201);
+      const addedServer = await readJson<PublicServerShape>(added);
+      assert.equal(addedServer.isCustom, true);
+      assert.equal('verified' in addedServer, false);
     }
-    const sixth = await owner.request('/api/servers', {
-      method: 'POST',
-      body: listingDraft(6),
-    });
-    assert.equal(sixth.status, 409);
-    assert.match(
-      (await readJson<{ error: string }>(sixth)).error,
-      /Verify or remove your pending listings/,
-    );
 
     state = await readJson<OwnerStateShape>(
       await owner.request('/api/owner/state'),
     );
     assert.equal(state.owned.length, 6);
-    assert.equal(
-      state.owned.filter((item) => !item.verified).length,
-      5,
+    const listAfterAdds = await readJson<{ servers: PublicServerShape[] }>(
+      await owner.request('/api/toplist'),
     );
-    const pending = state.owned.find((item) => item.id === customServer.id);
-    assert.ok(pending?.claim);
-
-    // Verification conflict if another owner takes the listing during the DNS lookup.
-    const raceServer = state.owned.find(
-      (item) => item.id !== seed.id && item.id !== customServer.id,
-    );
-    assert.ok(raceServer?.claim);
-    txtValue = raceServer.claim.recordValue;
-    resolveHook = () => {
-      db.prepare('UPDATE servers SET owner_user_id = ? WHERE id = ?').run(
-        user2.id,
-        raceServer.id,
-      );
-    };
-    const conflict = await owner.request(
-      `/api/owner/servers/${raceServer.id}/verify`,
-      { method: 'POST' },
-    );
-    assert.equal(conflict.status, 409);
-    assert.match(
-      (await readJson<{ error: string }>(conflict)).error,
-      /already has an owner/,
-    );
-    resolveHook = null;
-    txtValue = null;
-
-    // Verification conflict if the listing disappears during the DNS lookup.
-    txtValue = pending.claim?.recordValue ?? null;
-    resolveHook = () => {
-      db.prepare('DELETE FROM servers WHERE id = ?').run(customServer.id);
-    };
-    const missingDuringVerify = await owner.request(
-      `/api/owner/servers/${customServer.id}/verify`,
-      { method: 'POST' },
-    );
-    assert.equal(missingDuringVerify.status, 404);
-    resolveHook = null;
-    txtValue = null;
+    assert.equal(listAfterAdds.servers.length, SEED_COUNT + 6);
 
     // A stored URL with an unsafe scheme is never used for a redirect.
-    const remaining = (
-      await readJson<OwnerStateShape>(await owner.request('/api/owner/state'))
-    ).owned.find((item) => item.id !== seed.id);
+    const remaining = state.owned.find((item) => item.id !== customServer.id);
     assert.ok(remaining);
     db.prepare('UPDATE servers SET website = ? WHERE id = ?').run(
       'javascript:alert(1)',
@@ -839,12 +735,259 @@ test('listings, DNS verification, analytics, votes and ownership boundaries', as
         .status,
       200,
     );
-    const deleteSeed = await owner.request(`/api/owner/servers/${seed.id}`, {
+    db.prepare('UPDATE servers SET owner_user_id = ? WHERE id = ?').run(
+      ownerUser.id,
+      'maplelegends',
+    );
+    const deleteSeed = await owner.request('/api/owner/servers/maplelegends', {
       method: 'DELETE',
     });
     assert.equal(deleteSeed.status, 400);
+    assert.equal(
+      (await readJson<{ error: string }>(deleteSeed)).error,
+      'Seed listings cannot be deleted.',
+    );
   } finally {
     cleanup();
+  }
+});
+
+test('old database migration drops claims and verified while keeping rows', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maplestack-migration-test-'));
+  const dbPath = join(dir, 'old.db');
+  let migrated: DatabaseSync | null = null;
+  try {
+    const legacy = new DatabaseSync(dbPath);
+    legacy.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        email_verified_at INTEGER
+      );
+      CREATE TABLE servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        website TEXT NOT NULL,
+        version TEXT NOT NULL,
+        era TEXT NOT NULL CHECK (era IN ('classic', 'postbb', 'modern')),
+        rates TEXT,
+        description TEXT NOT NULL,
+        tags TEXT NOT NULL,
+        online INTEGER,
+        online_note TEXT,
+        votes INTEGER NOT NULL DEFAULT 0,
+        verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1)),
+        since TEXT,
+        listed_year INTEGER NOT NULL,
+        cover TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        is_seed INTEGER NOT NULL DEFAULT 0 CHECK (is_seed IN (0, 1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE UNIQUE INDEX idx_servers_website ON servers(lower(website));
+      CREATE INDEX idx_servers_owner ON servers(owner_user_id);
+      CREATE TABLE votes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        voter_hash TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE daily_stats (
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        views INTEGER NOT NULL DEFAULT 0,
+        clicks INTEGER NOT NULL DEFAULT 0,
+        votes INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (server_id, day)
+      );
+      CREATE TABLE view_seen (
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        visitor_hash TEXT NOT NULL,
+        day TEXT NOT NULL,
+        PRIMARY KEY (server_id, visitor_hash, day)
+      );
+      CREATE TABLE claims (
+        server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (server_id, user_id)
+      );
+    `);
+    const now = 1_700_000_000_000;
+    legacy
+      .prepare(
+        'INSERT INTO users (id, email, password_hash, created_at, email_verified_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('legacy-user', 'legacy@example.com', 'hash', now, now);
+    const insertServer = legacy.prepare(`
+      INSERT INTO servers (
+        id, name, website, version, era, rates, description, tags,
+        online, online_note, votes, verified, since, listed_year, cover,
+        sort_order, owner_user_id, is_seed, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertServer.run(
+      'legacy-seed',
+      'Legacy Seed',
+      'https://legacy-seed.example',
+      'v62',
+      'classic',
+      null,
+      'Legacy seed server description for the migration test.',
+      '["Classic"]',
+      10,
+      null,
+      5,
+      1,
+      null,
+      2015,
+      'gold',
+      100,
+      null,
+      1,
+      now,
+      now,
+    );
+    insertServer.run(
+      'legacy-owner',
+      'Legacy Owner',
+      'https://legacy-owner.example',
+      'v83',
+      'classic',
+      null,
+      'Legacy owner server description for the migration test.',
+      '["Classic"]',
+      null,
+      null,
+      0,
+      0,
+      null,
+      2026,
+      'ocean',
+      101,
+      'legacy-user',
+      0,
+      now,
+      now,
+    );
+    legacy
+      .prepare(
+        'INSERT INTO votes (server_id, voter_hash, ip_hash, created_at) VALUES (?, ?, ?, ?)',
+      )
+      .run('legacy-seed', 'voter', 'ip', now);
+    legacy
+      .prepare(
+        'INSERT INTO daily_stats (server_id, day, views, clicks, votes) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('legacy-owner', '2026-12-18', 3, 1, 0);
+    legacy
+      .prepare(
+        'INSERT INTO view_seen (server_id, visitor_hash, day) VALUES (?, ?, ?)',
+      )
+      .run('legacy-seed', 'visitor', '2026-12-18');
+    legacy
+      .prepare(
+        'INSERT INTO claims (server_id, user_id, token, created_at) VALUES (?, ?, ?, ?)',
+      )
+      .run('legacy-seed', 'legacy-user', 'legacy-token', now);
+    legacy.close();
+
+    migrated = openDatabase(dbPath);
+    const columns = migrated
+      .prepare('PRAGMA table_info(servers)')
+      .all() as unknown as { name: string }[];
+    assert.ok(!columns.some((column) => column.name === 'verified'));
+    assert.ok(columns.some((column) => column.name === 'hidden_at'));
+
+    const rows = migrated
+      .prepare(
+        "SELECT id, owner_user_id, hidden_at FROM servers WHERE id IN ('legacy-seed', 'legacy-owner') ORDER BY id",
+      )
+      .all() as unknown as {
+      id: string;
+      owner_user_id: string | null;
+      hidden_at: number | null;
+    }[];
+    assert.deepEqual(
+      rows.map((row) => ({ ...row })),
+      [
+        { id: 'legacy-owner', owner_user_id: 'legacy-user', hidden_at: null },
+        { id: 'legacy-seed', owner_user_id: null, hidden_at: null },
+      ],
+    );
+    const total = migrated
+      .prepare('SELECT COUNT(*) AS count FROM servers')
+      .get() as { count: number };
+    assert.equal(Number(total.count), SEED_COUNT + 2);
+
+    assert.equal(
+      migrated
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'claims'")
+        .get(),
+      undefined,
+    );
+    assert.deepEqual(migrated.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(
+      Number(
+        (
+          migrated
+            .prepare('SELECT COUNT(*) AS count FROM votes WHERE server_id = ?')
+            .get('legacy-seed') as { count: number }
+        ).count,
+      ),
+      1,
+    );
+    assert.equal(
+      Number(
+        (
+          migrated
+            .prepare('SELECT COUNT(*) AS count FROM daily_stats WHERE server_id = ?')
+            .get('legacy-owner') as { count: number }
+        ).count,
+      ),
+      1,
+    );
+    assert.equal(
+      Number(
+        (
+          migrated
+            .prepare('SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?')
+            .get('legacy-seed') as { count: number }
+        ).count,
+      ),
+      1,
+    );
+    assert.equal(
+      Number(
+        (migrated.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number })
+          .foreign_keys,
+      ),
+      1,
+    );
+    migrated.close();
+    migrated = null;
+
+    // Reopening a migrated database is a safe no-op.
+    const reopened = openDatabase(dbPath);
+    const reopenedTotal = reopened
+      .prepare('SELECT COUNT(*) AS count FROM servers')
+      .get() as { count: number };
+    assert.equal(Number(reopenedTotal.count), SEED_COUNT + 2);
+    reopened.close();
+  } finally {
+    try {
+      migrated?.close();
+    } catch {
+      // Ignore a database that is already closed.
+    }
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

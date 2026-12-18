@@ -160,11 +160,11 @@ Delete:
 
 ### Task 2: Remove DNS verification, claims and the public Verified badge
 - **Files:** `server/verify.ts` (delete), `server/app.ts`, `server/db.ts`, `src/types.ts`, `src/data/servers.ts`, `src/components/SubmitServerModal.tsx`, `src/pages/OwnersPage.tsx`, `src/pages/TopListPage.tsx`, `src/styles/owners.css`, `src/styles/toplist.css`, `src/styles/dark.css`, `server/api.test.ts`.
-- [ ] Delete `server/verify.ts`, its imports, `CreateAppOptions.txtResolver`, `claimInfoFor`, claim routes, verify route, the pending cap and the analytics `verification_required` gate.
-- [ ] Run the `servers` table-rebuild migration and drop `claims` as defined in "Target data model and interfaces" before seeding. Remove `verified` from `ServerRow`, `rowToPublicServer`, `PublicServer`, `ServerListing`, seeds and inserts.
-- [ ] Remove DNS and verification UI: Verified/Unverified labels on podium and rows, OwnersPage verification/claim panels, SubmitServerModal DNS copy and related styles. Existing owners still add listings and see analytics; new listings are live at once. Change the top-list footnote to say listings are added by confirmed accounts and staff can remove abusive entries.
-- [ ] Update tests: remove DNS fakes and assertions. Assert a newly created listing is returned immediately, appears in `/api/toplist`, gets analytics for its owner, and cannot be edited or deleted by another account. Assert an unconfirmed account cannot log in or create a listing. Add the old-schema migration test from the data model section.
-- [ ] Check: `npm test`, `npm run typecheck` and `npm run build` pass.
+- [x] Delete `server/verify.ts`, its imports, `CreateAppOptions.txtResolver`, `claimInfoFor`, claim routes, verify route, the pending cap and the analytics `verification_required` gate.
+- [x] Run the `servers` table-rebuild migration and drop `claims` as defined in "Target data model and interfaces" before seeding. Remove `verified` from `ServerRow`, `rowToPublicServer`, `PublicServer`, `ServerListing`, seeds and inserts.
+- [x] Remove DNS and verification UI: Verified/Unverified labels on podium and rows, OwnersPage verification/claim panels, SubmitServerModal DNS copy and related styles. Existing owners still add listings and see analytics; new listings are live at once. Change the top-list footnote to say listings are added by confirmed accounts and staff can remove abusive entries.
+- [x] Update tests: remove DNS fakes and assertions. Assert a newly created listing is returned immediately, appears in `/api/toplist`, gets analytics for its owner, and cannot be deleted by another account. The non-owner edit check moves to Task 3 with the listing edit route. Assert an unconfirmed account cannot log in or create a listing. Add the old-schema migration test from the data model section.
+- [x] Check: `npm test`, `npm run typecheck` and `npm run build` pass.
 
 ### Task 3: Listing management, staff moderation and account API rename
 - **Files:** `server/config.ts`, `server/app.ts`, `server/validation.ts`, `server/security.ts`, `server/db.ts`, `server/api.test.ts`, `src/types.ts`, `src/lib/api.ts`, `src/pages/OwnersPage.tsx`.

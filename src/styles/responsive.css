@@ -312,8 +312,7 @@
     padding: 16px 18px 22px;
   }
 
-  .owned-card,
-  .claim-card {
+  .owned-card {
     padding: 15px;
   }
 
@@ -561,17 +560,6 @@
     flex: 1 1 0;
   }
 
-  .verify-row {
-    flex-wrap: wrap;
-  }
-
-  .verify-label {
-    flex-basis: 100%;
-  }
-
-  .verify-code {
-    flex-basis: calc(100% - 40px);
-  }
 
   .auth-submit {
     width: 100%;

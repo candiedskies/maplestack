@@ -10,10 +10,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUpRight,
-  BadgeCheck,
   Check,
-  Clock,
-  Copy,
   Eye,
   ExternalLink,
   Info,
@@ -35,12 +32,10 @@ import type {
   OwnerServer,
   OwnerState,
   ServerDraft,
-  VerificationInfo,
 } from '../types';
 
 type AuthMode = 'login' | 'register' | 'forgot';
 type DayRange = 7 | 30 | 90;
-type OwnerScope = 'owned' | 'available';
 type AuthError = { text: string; field: 'email' | 'password' | null };
 type ResetError = { text: string; field: 'password' | 'confirm' | null };
 
@@ -57,103 +52,6 @@ function eraShort(era: OwnerServer['era']): string {
   if (era === 'classic') return 'Classic';
   if (era === 'postbb') return 'Post-BB';
   return 'Modern';
-}
-
-interface VerificationPanelProps {
-  idPrefix: string;
-  info: VerificationInfo;
-  busy: boolean;
-  verifying: boolean;
-  copiedKey: string | null;
-  verifyLabel?: string;
-  onVerify: () => void;
-  onCopy: (text: string, key: string) => void;
-}
-
-function VerificationPanel({
-  idPrefix,
-  info,
-  busy,
-  verifying,
-  copiedKey,
-  verifyLabel = 'Check verification',
-  onVerify,
-  onCopy,
-}: VerificationPanelProps) {
-  const nameKey = `${idPrefix}-host`;
-  const valueKey = `${idPrefix}-value`;
-
-  return (
-    <div className="verify-panel">
-      <div className="verify-head">
-        <ShieldCheck size={16} aria-hidden="true" />
-        <strong>Verify your website with DNS</strong>
-      </div>
-      <p className="verify-copy">
-        Add one TXT record at your DNS provider. Then click check verification.
-        DNS changes can take a few minutes.
-      </p>
-      <div className="verify-record">
-        <div className="verify-row">
-          <span className="verify-label">Type</span>
-          <code className="verify-code">TXT</code>
-        </div>
-        <div className="verify-row">
-          <span className="verify-label">Host</span>
-          <code className="verify-code">{info.recordName}</code>
-          <button
-            type="button"
-            className="copy-btn"
-            onClick={() => onCopy(info.recordName, nameKey)}
-            aria-label={`Copy TXT record host ${info.recordName}`}
-          >
-            {copiedKey === nameKey ? (
-              <Check size={14} aria-hidden="true" />
-            ) : (
-              <Copy size={14} aria-hidden="true" />
-            )}
-          </button>
-        </div>
-        <div className="verify-row">
-          <span className="verify-label">Value</span>
-          <code className="verify-code">{info.recordValue}</code>
-          <button
-            type="button"
-            className="copy-btn"
-            onClick={() => onCopy(info.recordValue, valueKey)}
-            aria-label={`Copy TXT record value ${info.recordValue}`}
-          >
-            {copiedKey === valueKey ? (
-              <Check size={14} aria-hidden="true" />
-            ) : (
-              <Copy size={14} aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </div>
-      <div className="verify-foot">
-        <span className="verify-hint">
-          Analytics and the verified badge unlock after this check passes.
-        </span>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => {
-            if (!busy) onVerify();
-          }}
-          aria-disabled={busy ? 'true' : undefined}
-          aria-busy={verifying ? 'true' : undefined}
-        >
-          {verifying ? (
-            <Loader2 size={14} className="spin" aria-hidden="true" />
-          ) : (
-            <RefreshCw size={14} aria-hidden="true" />
-          )}
-          {verifying ? 'Checking DNS…' : verifyLabel}
-        </button>
-      </div>
-    </div>
-  );
 }
 
 interface AnalyticsPanelProps {
@@ -349,7 +247,6 @@ export function OwnersPage() {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [analyticsId, setAnalyticsId] = useState<string | null>(null);
   const [analyticsDays, setAnalyticsDays] = useState<DayRange>(30);
@@ -668,23 +565,10 @@ export function OwnersPage() {
     }
   }
 
-  async function copyText(text: string, key: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((previous) => (previous === key ? null : previous));
-      }, 2000);
-      showToast('Copied to clipboard.');
-    } catch {
-      showToast('Could not copy. Select the text and copy it manually.');
-    }
-  }
-
   async function handleAddListing(draft: ServerDraft) {
     let server: OwnerServer;
     try {
-      ({ server } = await api.addServer(draft));
+      server = await api.addServer(draft);
     } catch (err) {
       handleAuthFailure(err);
       throw err;
@@ -692,51 +576,7 @@ export function OwnersPage() {
     setSubmitOpen(false);
     closeAnalytics();
     await reloadState().catch(() => undefined);
-    showToast(
-      `${server.name} was added. Add the DNS TXT record to verify the listing.`,
-    );
-  }
-
-  async function handleClaim(serverId: string, scope: OwnerScope) {
-    if (busyAction) return;
-    setBusyAction(`${scope}-claim-${serverId}`);
-    try {
-      await api.claimServer(serverId);
-      await reloadState();
-      showToast(
-        'TXT record ready. Add it at your DNS provider, then check verification.',
-      );
-    } catch (err) {
-      if (!handleAuthFailure(err)) {
-        showToast(
-          err instanceof ApiError
-            ? err.message
-            : 'Could not start verification. Try again.',
-        );
-      }
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handleVerify(serverId: string, scope: OwnerScope) {
-    if (busyAction) return;
-    setBusyAction(`${scope}-verify-${serverId}`);
-    try {
-      await api.verifyServer(serverId);
-      await reloadState();
-      showToast('Website verified. The verified badge and analytics are unlocked.');
-    } catch (err) {
-      if (!handleAuthFailure(err)) {
-        showToast(
-          err instanceof ApiError
-            ? err.message
-            : 'Could not check the DNS record. Try again.',
-        );
-      }
-    } finally {
-      setBusyAction(null);
-    }
+    showToast(`${server.name} was added and is live on the top list.`);
   }
 
   async function handleDelete(serverId: string) {
@@ -790,13 +630,12 @@ export function OwnersPage() {
               Owner dashboard
             </span>
             <h1>
-              Claim your world.{' '}
+              List your world.{' '}
               <span className="highlight">See what works.</span>
             </h1>
             <p className="owners-hero-lede">
-              Add your server to the top list, verify your website with a DNS
-              record, and follow your listing views, clicks and votes in one
-              place.
+              Add your server to the top list and follow its views, clicks and
+              votes in one place. New listings go live at once.
             </p>
             <div className="hero-chips">
               <span className="hero-chip">
@@ -810,10 +649,6 @@ export function OwnersPage() {
               <span className="hero-chip">
                 <Check size={15} aria-hidden="true" />
                 Votes
-              </span>
-              <span className="hero-chip">
-                <BadgeCheck size={15} aria-hidden="true" />
-                Verified badge
               </span>
             </div>
           </div>
@@ -1075,7 +910,7 @@ export function OwnersPage() {
                   </h2>
                   <p>
                     {authMode === 'login'
-                      ? 'Sign in to manage listings, verify your website and view analytics.'
+                      ? 'Sign in to manage your listings and view analytics.'
                       : authMode === 'register'
                         ? 'Use an email address and a password of at least 12 characters. We will email you a confirmation link.'
                         : 'Enter your account email. We will send a one-time reset link that expires in 1 hour.'}
@@ -1316,28 +1151,20 @@ export function OwnersPage() {
                     </h2>
                   </div>
                   <p className="section-lede">
-                    Verify your website to unlock analytics and show the
-                    verified badge on the top list.
+                    New listings go live at once. Analytics are available for
+                    every listing.
                   </p>
                 </div>
 
                 {state.owned.length === 0 ? (
                   <div className="empty-state owner-empty">
                     <h3>No listings yet.</h3>
-                    <p>
-                      Add your server with the button above, or claim an
-                      existing world below.
-                    </p>
+                    <p>Add your server with the button above.</p>
                   </div>
                 ) : (
                   <div className="owned-list">
                     {state.owned.map((server) => {
-                      const isVerified = server.verified;
                       const analyticsOpen = analyticsId === server.id;
-                      const claimBusy =
-                        busyAction === `owned-claim-${server.id}`;
-                      const verifyBusy =
-                        busyAction === `owned-verify-${server.id}`;
                       const deleteBusy = busyAction === `delete-${server.id}`;
                       const visitHref = `/api/go/${encodeURIComponent(server.id)}`;
 
@@ -1346,17 +1173,6 @@ export function OwnersPage() {
                           <div className="owned-card-head">
                             <div className="owned-title-row">
                               <h3>{server.name}</h3>
-                              {isVerified ? (
-                                <span className="status-badge verified">
-                                  <BadgeCheck size={15} aria-hidden="true" />
-                                  Verified
-                                </span>
-                              ) : (
-                                <span className="status-badge pending">
-                                  <Clock size={14} aria-hidden="true" />
-                                  Pending verification
-                                </span>
-                              )}
                               {server.isCustom ? (
                                 <span className="mini-tag">Custom listing</span>
                               ) : null}
@@ -1382,76 +1198,21 @@ export function OwnersPage() {
 
                           <p className="owned-desc">{server.description}</p>
 
-                          {!isVerified ? (
-                            server.claim ? (
-                              <VerificationPanel
-                                idPrefix={`owned-${server.id}`}
-                                info={server.claim}
-                                busy={Boolean(busyAction)}
-                                verifying={verifyBusy}
-                                copiedKey={copiedKey}
-                                onVerify={() =>
-                                  void handleVerify(server.id, 'owned')
-                                }
-                                onCopy={(text, key) => void copyText(text, key)}
-                              />
-                            ) : (
-                              <div className="verify-panel verify-panel-idle">
-                                <p>
-                                  This listing needs a verification record.
-                                  Start verification to get your TXT record.
-                                </p>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  onClick={() => {
-                                    if (!busyAction) {
-                                      void handleClaim(server.id, 'owned');
-                                    }
-                                  }}
-                                  aria-disabled={busyAction ? 'true' : undefined}
-                                  aria-busy={claimBusy ? 'true' : undefined}
-                                >
-                                  {claimBusy ? (
-                                    <Loader2
-                                      size={14}
-                                      className="spin"
-                                      aria-hidden="true"
-                                    />
-                                  ) : (
-                                    <ShieldCheck
-                                      size={14}
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  {claimBusy
-                                    ? 'Preparing…'
-                                    : 'Start verification'}
-                                </button>
-                              </div>
-                            )
-                          ) : (
-                            <div className="owned-verified-row">
-                              <span className="verified-copy">
-                                <ShieldCheck size={15} aria-hidden="true" />
-                                Website verified. The verified badge is live on
-                                the top list.
-                              </span>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => toggleAnalytics(server)}
-                                aria-expanded={analyticsOpen}
-                                aria-controls={`analytics-${server.id}`}
-                              >
-                                {analyticsOpen
-                                  ? 'Hide analytics'
-                                  : 'View analytics'}
-                              </button>
-                            </div>
-                          )}
+                          <div className="owned-actions-row">
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => toggleAnalytics(server)}
+                              aria-expanded={analyticsOpen}
+                              aria-controls={`analytics-${server.id}`}
+                            >
+                              {analyticsOpen
+                                ? 'Hide analytics'
+                                : 'View analytics'}
+                            </button>
+                          </div>
 
-                          {analyticsOpen && isVerified ? (
+                          {analyticsOpen ? (
                             <div id={`analytics-${server.id}`}>
                               <AnalyticsPanel
                                 serverName={server.name}
@@ -1532,102 +1293,6 @@ export function OwnersPage() {
                               )}
                             </div>
                           ) : null}
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-
-              <section className="owner-section" aria-labelledby="claim-title">
-                <div className="owner-section-head">
-                  <div>
-                    <span className="eyebrow">Claim a world</span>
-                    <h2 id="claim-title" className="section-title">
-                      Already listed?
-                    </h2>
-                  </div>
-                  <p className="section-lede">
-                    Claim an unowned listing. Verify the website with DNS to
-                    take control and unlock analytics.
-                  </p>
-                </div>
-
-                {state.available.length === 0 ? (
-                  <p className="owner-note">
-                    Every current listing already has an owner.
-                  </p>
-                ) : (
-                  <div className="claim-list">
-                    {state.available.map((item) => {
-                      const claimBusy =
-                        busyAction === `available-claim-${item.id}`;
-                      const verifyBusy =
-                        busyAction === `available-verify-${item.id}`;
-
-                      return (
-                        <article className="claim-card" key={item.id}>
-                          <div className="claim-head">
-                            <div>
-                              <h3>{item.name}</h3>
-                              <p className="claim-site">
-                                <span>{item.website}</span>
-                                {item.verified ? (
-                                  <span className="status-badge verified">
-                                    <BadgeCheck size={14} aria-hidden="true" />
-                                    Seed checked
-                                  </span>
-                                ) : (
-                                  <span className="status-badge pending">
-                                    Unverified
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                            {!item.claim ? (
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                onClick={() => {
-                                  if (!busyAction) {
-                                    void handleClaim(item.id, 'available');
-                                  }
-                                }}
-                                aria-disabled={busyAction ? 'true' : undefined}
-                                aria-busy={claimBusy ? 'true' : undefined}
-                              >
-                                {claimBusy ? (
-                                  <Loader2
-                                    size={14}
-                                    className="spin"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <ShieldCheck size={14} aria-hidden="true" />
-                                )}
-                                {claimBusy ? 'Preparing…' : 'Start claim'}
-                              </button>
-                            ) : null}
-                          </div>
-
-                          {item.claim ? (
-                            <VerificationPanel
-                              idPrefix={`available-${item.id}`}
-                              info={item.claim}
-                              busy={Boolean(busyAction)}
-                              verifying={verifyBusy}
-                              copiedKey={copiedKey}
-                              onVerify={() =>
-                                void handleVerify(item.id, 'available')
-                              }
-                              onCopy={(text, key) => void copyText(text, key)}
-                            />
-                          ) : (
-                            <p className="claim-hint">
-                              Get a TXT record, add it at your DNS provider,
-                              then verify to claim this listing.
-                            </p>
-                          )}
                         </article>
                       );
                     })}

@@ -10,10 +10,7 @@ import { toHttpUrl } from '../src/lib/format.ts';
 import type {
   AnalyticsDay,
   AnalyticsResponse,
-  ClaimableServer,
-  OwnerServer,
   OwnerState,
-  VerificationInfo,
 } from '../src/types.ts';
 import type { AppConfig } from './config.ts';
 import {
@@ -37,12 +34,6 @@ import {
   resetPasswordSchema,
 } from './validation.ts';
 import { createMailer, type EmailMessage, type Mailer } from './email.ts';
-import {
-  checkTxtVerification,
-  newVerificationToken,
-  verificationInfo,
-  type TxtResolver,
-} from './verify.ts';
 
 type SessionUser = Pick<UserRow, 'id' | 'email' | 'created_at'>;
 type AppEnv = { Variables: { user: SessionUser } };
@@ -60,13 +51,11 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const VOTE_IP_PER_SERVER_DAILY = 8;
 const VOTE_IP_HOURLY = 30;
-const MAX_UNVERIFIED_PER_OWNER = 5;
 const MAX_JSON_BYTES = 32 * 1024;
 const CONFIRM_TOKEN_TTL_MS = 24 * HOUR_MS;
 const RESET_TOKEN_TTL_MS = HOUR_MS;
 
 export interface CreateAppOptions {
-  txtResolver?: TxtResolver;
   mailer?: Mailer;
 }
 
@@ -380,16 +369,6 @@ export function createApp(
     return db.prepare('SELECT * FROM servers WHERE id = ?').get(id) as
       | ServerRow
       | undefined;
-  }
-
-  function claimInfoFor(
-    server: ServerRow,
-    userId: string,
-  ): VerificationInfo | null {
-    const claim = db
-      .prepare('SELECT token FROM claims WHERE server_id = ? AND user_id = ?')
-      .get(server.id, userId) as { token: string } | undefined;
-    return claim ? verificationInfo(server.website, claim.token) : null;
   }
 
   /* ---------------------------------------------------------------- */
@@ -956,18 +935,8 @@ export function createApp(
     const tags = dedupeTags(data.tags);
     let newId = '';
     let duplicate = false;
-    let pendingLimit = false;
 
     withTransaction(db, () => {
-      const pending = db
-        .prepare(
-          'SELECT COUNT(*) AS count FROM servers WHERE owner_user_id = ? AND verified = 0',
-        )
-        .get(user.id) as { count: number };
-      if (Number(pending.count) >= MAX_UNVERIFIED_PER_OWNER) {
-        pendingLimit = true;
-        return;
-      }
       const existing = db
         .prepare('SELECT id FROM servers WHERE lower(website) = lower(?)')
         .get(website);
@@ -995,10 +964,10 @@ export function createApp(
       db.prepare(
         `INSERT INTO servers (
           id, name, website, version, era, rates, description, tags,
-          online, online_note, votes, verified, since,
+          online, online_note, votes, since,
           listed_year, cover, sort_order, owner_user_id, is_seed,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, ?, ?, ?, 0, ?, ?)`,
       ).run(
         newId,
         data.name,
@@ -1016,31 +985,18 @@ export function createApp(
         now,
         now,
       );
-      db.prepare(
-        'INSERT INTO claims (server_id, user_id, token, created_at) VALUES (?, ?, ?, ?)',
-      ).run(newId, user.id, newVerificationToken(), now);
     });
 
-    if (pendingLimit) {
-      return c.json(
-        { error: 'Verify or remove your pending listings before adding more.' },
-        409,
-      );
-    }
     if (duplicate) {
       return c.json(
-        {
-          error:
-            'A listing for this website already exists. Claim the existing listing instead.',
-        },
+        { error: 'A listing for this website already exists.' },
         409,
       );
     }
 
     const row = findServer(newId);
     if (!row) throw new Error('Listing was not created.');
-    const claim = claimInfoFor(row, user.id);
-    return c.json({ server: { ...rowToPublicServer(row), claim } }, 201);
+    return c.json(rowToPublicServer(row), 201);
   });
 
   const owner = new Hono<AppEnv>();
@@ -1053,23 +1009,7 @@ export function createApp(
         'SELECT * FROM servers WHERE owner_user_id = ? ORDER BY sort_order ASC, created_at DESC',
       )
       .all(user.id) as unknown as ServerRow[];
-    const owned: OwnerServer[] = ownedRows.map((row) => ({
-      ...rowToPublicServer(row),
-      claim: Number(row.verified) === 1 ? null : claimInfoFor(row, user.id),
-    }));
-
-    const availableRows = db
-      .prepare(
-        'SELECT * FROM servers WHERE owner_user_id IS NULL ORDER BY sort_order ASC, created_at ASC',
-      )
-      .all() as unknown as ServerRow[];
-    const available: ClaimableServer[] = availableRows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      website: row.website,
-      verified: Number(row.verified) === 1,
-      claim: claimInfoFor(row, user.id),
-    }));
+    const owned = ownedRows.map(rowToPublicServer);
 
     const state: OwnerState = {
       user: {
@@ -1077,104 +1017,8 @@ export function createApp(
         createdAt: new Date(Number(user.created_at)).toISOString(),
       },
       owned,
-      available,
     };
     return c.json(state);
-  });
-
-  owner.post('/servers/:id/claim', (c) => {
-    const user = c.get('user');
-    const limit = security.rateLimit(`claim:${user.id}`, 30, HOUR_MS);
-    if (!limit.allowed) return rateLimited(c, limit, 'Too many claim attempts.');
-
-    const server = findServer(c.req.param('id'));
-    if (!server) return c.json({ error: 'Listing not found.' }, 404);
-    if (server.owner_user_id && server.owner_user_id !== user.id) {
-      return c.json({ error: 'This listing already has an owner.' }, 409);
-    }
-    if (server.owner_user_id === user.id && Number(server.verified) === 1) {
-      return c.json({ claim: null });
-    }
-
-    let token = '';
-    withTransaction(db, () => {
-      const existing = db
-        .prepare('SELECT token FROM claims WHERE server_id = ? AND user_id = ?')
-        .get(server.id, user.id) as { token: string } | undefined;
-      if (existing) {
-        token = existing.token;
-        return;
-      }
-      token = newVerificationToken();
-      db.prepare(
-        'INSERT INTO claims (server_id, user_id, token, created_at) VALUES (?, ?, ?, ?)',
-      ).run(server.id, user.id, token, Date.now());
-    });
-
-    return c.json({ claim: verificationInfo(server.website, token) });
-  });
-
-  owner.post('/servers/:id/verify', async (c) => {
-    const user = c.get('user');
-    const limit = security.rateLimit(`verify:${user.id}`, 20, 10 * 60 * 1000);
-    if (!limit.allowed) return rateLimited(c, limit, 'Too many checks.');
-
-    const server = findServer(c.req.param('id'));
-    if (!server) return c.json({ error: 'Listing not found.' }, 404);
-    if (server.owner_user_id && server.owner_user_id !== user.id) {
-      return c.json({ error: 'You do not have access to this listing.' }, 403);
-    }
-
-    const claim = db
-      .prepare('SELECT token FROM claims WHERE server_id = ? AND user_id = ?')
-      .get(server.id, user.id) as { token: string } | undefined;
-    if (!claim) {
-      return c.json({ error: 'Start verification first.' }, 400);
-    }
-
-    const info = verificationInfo(server.website, claim.token);
-    const verified =
-      info.hostname !== '' &&
-      (await checkTxtVerification(
-        info.recordName,
-        claim.token,
-        options.txtResolver,
-      ));
-    if (!verified) {
-      return c.json(
-        {
-          error: `We could not find a TXT record at ${info.recordName} with value ${info.recordValue} yet. DNS changes can take a few minutes.`,
-        },
-        400,
-      );
-    }
-
-    let failure: { status: 404 | 409; error: string } | null = null;
-    withTransaction(db, () => {
-      const fresh = findServer(server.id);
-      if (!fresh) {
-        failure = { status: 404, error: 'Listing not found.' };
-        return;
-      }
-      if (fresh.owner_user_id && fresh.owner_user_id !== user.id) {
-        failure = {
-          status: 409,
-          error: 'This listing already has an owner.',
-        };
-        return;
-      }
-      const now = Date.now();
-      db.prepare(
-        'UPDATE servers SET owner_user_id = ?, verified = 1, updated_at = ? WHERE id = ?',
-      ).run(user.id, now, server.id);
-      db.prepare('DELETE FROM claims WHERE server_id = ?').run(server.id);
-    });
-
-    if (failure) {
-      const { status, error } = failure as { status: 404 | 409; error: string };
-      return c.json({ error }, status);
-    }
-    return c.json({ verified: true, serverId: server.id });
   });
 
   owner.get('/servers/:id/analytics', (c) => {
@@ -1187,15 +1031,6 @@ export function createApp(
     if (!server) return c.json({ error: 'Listing not found.' }, 404);
     if (server.owner_user_id !== user.id) {
       return c.json({ error: 'You do not have access to this listing.' }, 403);
-    }
-    if (Number(server.verified) !== 1) {
-      return c.json(
-        {
-          error: 'Verify your website to unlock analytics.',
-          code: 'verification_required',
-        },
-        403,
-      );
     }
 
     const days = requested;

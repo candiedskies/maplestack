@@ -16,13 +16,13 @@ export interface ServerRow {
   online: number | null;
   online_note: string | null;
   votes: number;
-  verified: number;
   since: string | null;
   listed_year: number;
   cover: CoverKey;
   sort_order: number;
   owner_user_id: string | null;
   is_seed: number;
+  hidden_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -34,6 +34,29 @@ export interface UserRow {
   created_at: number;
   email_verified_at: number | null;
 }
+
+const SERVERS_TABLE_BODY = `(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  website TEXT NOT NULL,
+  version TEXT NOT NULL,
+  era TEXT NOT NULL CHECK (era IN ('classic', 'postbb', 'modern')),
+  rates TEXT,
+  description TEXT NOT NULL,
+  tags TEXT NOT NULL,
+  online INTEGER,
+  online_note TEXT,
+  votes INTEGER NOT NULL DEFAULT 0,
+  since TEXT,
+  listed_year INTEGER NOT NULL,
+  cover TEXT NOT NULL,
+  sort_order INTEGER NOT NULL,
+  owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  is_seed INTEGER NOT NULL DEFAULT 0 CHECK (is_seed IN (0, 1)),
+  hidden_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -64,28 +87,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose);
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
 
-CREATE TABLE IF NOT EXISTS servers (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  website TEXT NOT NULL,
-  version TEXT NOT NULL,
-  era TEXT NOT NULL CHECK (era IN ('classic', 'postbb', 'modern')),
-  rates TEXT,
-  description TEXT NOT NULL,
-  tags TEXT NOT NULL,
-  online INTEGER,
-  online_note TEXT,
-  votes INTEGER NOT NULL DEFAULT 0,
-  verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1)),
-  since TEXT,
-  listed_year INTEGER NOT NULL,
-  cover TEXT NOT NULL,
-  sort_order INTEGER NOT NULL,
-  owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  is_seed INTEGER NOT NULL DEFAULT 0 CHECK (is_seed IN (0, 1)),
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
+CREATE TABLE IF NOT EXISTS servers ${SERVERS_TABLE_BODY};
 CREATE UNIQUE INDEX IF NOT EXISTS idx_servers_website ON servers(lower(website));
 CREATE INDEX IF NOT EXISTS idx_servers_owner ON servers(owner_user_id);
 
@@ -123,14 +125,6 @@ CREATE TABLE IF NOT EXISTS view_seen (
   PRIMARY KEY (server_id, visitor_hash, day)
 );
 CREATE INDEX IF NOT EXISTS idx_view_seen_day ON view_seen(day);
-
-CREATE TABLE IF NOT EXISTS claims (
-  server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  token TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (server_id, user_id)
-);
 `;
 
 export function utcDay(ms: number): string {
@@ -153,14 +147,69 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+function migrateServersTable(db: DatabaseSync): void {
+  const columns = db
+    .prepare('PRAGMA table_info(servers)')
+    .all() as unknown as { name: string }[];
+  const hasVerified = columns.some((column) => column.name === 'verified');
+  const hasHiddenAt = columns.some((column) => column.name === 'hidden_at');
+  if (!hasVerified && hasHiddenAt) return;
+
+  // SQLite refuses to drop verified because it has a CHECK constraint, so
+  // rebuild the table and keep every existing listing and owner link.
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('DROP TABLE IF EXISTS servers_new');
+      db.exec(`CREATE TABLE servers_new ${SERVERS_TABLE_BODY}`);
+      db.exec(`
+        INSERT INTO servers_new (
+          id, name, website, version, era, rates, description, tags,
+          online, online_note, votes, since, listed_year, cover, sort_order,
+          owner_user_id, is_seed, hidden_at, created_at, updated_at
+        )
+        SELECT
+          id, name, website, version, era, rates, description, tags,
+          online, online_note, votes, since, listed_year, cover, sort_order,
+          owner_user_id, is_seed, NULL, created_at, updated_at
+        FROM servers
+      `);
+      db.exec('DROP TABLE IF EXISTS claims');
+      db.exec('DROP TABLE servers');
+      db.exec('ALTER TABLE servers_new RENAME TO servers');
+      db.exec(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_servers_website ON servers(lower(website));',
+      );
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_servers_owner ON servers(owner_user_id);',
+      );
+      const violations = db.prepare('PRAGMA foreign_key_check').all();
+      if (violations.length > 0) {
+        throw new Error('Servers table migration failed foreign key check.');
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // The transaction may already be closed.
+      }
+      throw error;
+    }
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
 function insertSeedServers(db: DatabaseSync): void {
   const insert = db.prepare(`
     INSERT OR IGNORE INTO servers (
       id, name, website, version, era, rates, description, tags,
-      online, online_note, votes, verified, since,
+      online, online_note, votes, since,
       listed_year, cover, sort_order, owner_user_id, is_seed,
       created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
   `);
   const now = Date.now();
 
@@ -178,7 +227,6 @@ function insertSeedServers(db: DatabaseSync): void {
         seed.online,
         seed.onlineNote ?? null,
         seed.votes,
-        seed.verified ? 1 : 0,
         seed.since ?? null,
         seed.listedYear,
         seed.cover,
@@ -219,6 +267,7 @@ export function openDatabase(path: string): DatabaseSync {
       ).run();
     });
   }
+  migrateServersTable(db);
   insertSeedServers(db);
   return db;
 }
@@ -261,7 +310,6 @@ export function rowToPublicServer(row: ServerRow): PublicServer {
     online: row.online === null ? null : Number(row.online),
     onlineNote: row.online_note ?? undefined,
     votes: Number(row.votes),
-    verified: row.verified === 1,
     since: row.since ?? undefined,
     listedYear: Number(row.listed_year),
     cover: row.cover,
@@ -269,4 +317,3 @@ export function rowToPublicServer(row: ServerRow): PublicServer {
     isCustom: row.is_seed === 0,
   };
 }
-

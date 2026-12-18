@@ -1,11 +1,10 @@
 import type {
   AnalyticsResponse,
   AuthUser,
-  OwnerServer,
   OwnerState,
+  PublicServer,
   ServerDraft,
   ToplistResponse,
-  VerificationInfo,
   VoteResponse,
 } from '../types';
 
@@ -156,25 +155,11 @@ export const api = {
     return request<OwnerState>('/api/owner/state');
   },
 
-  addServer(draft: ServerDraft): Promise<{ server: OwnerServer }> {
-    return request<{ server: OwnerServer }>('/api/servers', {
+  addServer(draft: ServerDraft): Promise<PublicServer> {
+    return request<PublicServer>('/api/servers', {
       method: 'POST',
       body: jsonBody(draft),
     });
-  },
-
-  claimServer(id: string): Promise<{ claim: VerificationInfo | null }> {
-    return request<{ claim: VerificationInfo | null }>(
-      `/api/owner/servers/${encodeId(id)}/claim`,
-      { method: 'POST' },
-    );
-  },
-
-  verifyServer(id: string): Promise<{ verified: boolean; serverId: string }> {
-    return request<{ verified: boolean; serverId: string }>(
-      `/api/owner/servers/${encodeId(id)}/verify`,
-      { method: 'POST' },
-    );
   },
 
   getAnalytics(id: string, days: 7 | 30 | 90): Promise<AnalyticsResponse> {

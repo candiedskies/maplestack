@@ -99,7 +99,6 @@ export interface ServerListing {
   online: number | null;
   onlineNote?: string;
   votes: number;
-  verified: boolean;
   since?: string;
   listedYear: number;
   cover: CoverKey;
@@ -121,7 +120,6 @@ export interface PublicServer {
   online: number | null;
   onlineNote?: string;
   votes: number;
-  verified: boolean;
   since?: string;
   listedYear: number;
   cover: CoverKey;
@@ -157,28 +155,11 @@ export interface AuthUser {
   createdAt: string;
 }
 
-export interface VerificationInfo {
-  hostname: string;
-  recordName: string;
-  recordValue: string;
-}
-
-export interface OwnerServer extends PublicServer {
-  claim: VerificationInfo | null;
-}
-
-export interface ClaimableServer {
-  id: string;
-  name: string;
-  website: string;
-  verified: boolean;
-  claim: VerificationInfo | null;
-}
+export type OwnerServer = PublicServer;
 
 export interface OwnerState {
   user: AuthUser;
   owned: OwnerServer[];
-  available: ClaimableServer[];
 }
 
 export interface AnalyticsDay {

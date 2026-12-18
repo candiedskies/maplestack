@@ -634,8 +634,8 @@ export function ProjectsPage() {
               <span className="eyebrow">For server owners</span>
               <h2>Run a server? Add it to the list.</h2>
               <p>
-                Claim your world, verify your site and follow your listing
-                views, clicks and votes.
+                Add your world to the list and follow its views, clicks and
+                votes.
               </p>
             </div>
             <div className="cta-actions">

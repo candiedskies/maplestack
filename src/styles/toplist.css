@@ -263,17 +263,6 @@
   color: var(--cream);
 }
 
-.verified-mark {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  color: var(--green-strong);
-}
-
-.rank-1 .verified-mark {
-  color: var(--gold);
-}
-
 .mini-tag {
   display: inline-flex;
   align-items: center;
@@ -287,10 +276,6 @@
   white-space: nowrap;
 }
 
-.rank-1 .mini-tag {
-  background: rgba(255, 246, 224, 0.14);
-  color: #f4e7d2;
-}
 
 .podium-desc {
   margin: 0 0 12px;
