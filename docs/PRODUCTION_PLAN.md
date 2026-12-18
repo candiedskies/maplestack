@@ -168,13 +168,13 @@ Delete:
 
 ### Task 3: Listing management, staff moderation and account API rename
 - **Files:** `server/config.ts`, `server/app.ts`, `server/validation.ts`, `server/security.ts`, `server/db.ts`, `server/api.test.ts`, `src/types.ts`, `src/lib/api.ts`, `src/pages/OwnersPage.tsx`.
-- [ ] Add `ADMIN_EMAILS` to config with trimming, lowercase normalization and email checks. Add `isAdminEmail(email, config)` and `requireAdmin` middleware.
-- [ ] Add `PATCH /api/account/servers/:id` (same validation as create, duplicate website check, owner only) and keep `DELETE` for owner-added listings only. Seed listings return `400` on owner delete. Add `GET /api/account/servers/:id/analytics` with ownership as the only gate.
-- [ ] Add `PATCH /api/admin/servers/:id/visibility` and `DELETE /api/admin/servers/:id`. Staff can hide or restore any listing and delete owner-added listings. Seed listings can be hidden but not deleted. Test `403` for normal accounts and `400` for deleting a seed.
-- [ ] Move the existing `/api/owner/*` routes to `/api/account/*`. `GET /api/account/state` returns `{ user, servers, isAdmin }` in this task; later tasks extend it. Keep the old `/owners` UI working by updating `src/lib/api.ts` and the owned-listing field names in `OwnersPage` until Task 5 replaces it.
-- [ ] Filter hidden listings from `/api/toplist`, view tracking and `/api/go/:id`. Return `404` text for hidden redirect targets. Make tag validation trim, dedupe and keep the first 4.
-- [ ] Add tests for owner edit, duplicate website on edit, non-owner edit/delete `403`, hidden listing absent from toplist/view/redirect, staff hide/restore/delete, non-staff `403`, and seed delete `400`.
-- [ ] Check: `npm test`, `npm run typecheck` and `npm run build` pass.
+- [x] Add `ADMIN_EMAILS` to config with trimming, lowercase normalization and email checks. Add `isAdminEmail(email, config)` and `requireAdmin` middleware.
+- [x] Add `PATCH /api/account/servers/:id` (same validation as create, duplicate website check, owner only) and keep `DELETE` for owner-added listings only. Seed listings return `400` on owner delete. Add `GET /api/account/servers/:id/analytics` with ownership as the only gate.
+- [x] Add `PATCH /api/admin/servers/:id/visibility` and `DELETE /api/admin/servers/:id`. Staff can hide or restore any listing and delete owner-added listings. Seed listings can be hidden but not deleted. Test `403` for normal accounts and `400` for deleting a seed.
+- [x] Move the existing `/api/owner/*` routes to `/api/account/*`. `GET /api/account/state` returns `{ user, servers, isAdmin }` in this task; later tasks extend it. Keep the old `/owners` UI working by updating `src/lib/api.ts` and the owned-listing field names in `OwnersPage` until Task 5 replaces it.
+- [x] Filter hidden listings from `/api/toplist`, view tracking and `/api/go/:id`. Return `404` text for hidden redirect targets. Make tag validation trim, dedupe and keep the first 4.
+- [x] Add tests for owner edit, duplicate website on edit, non-owner edit/delete `403`, hidden listing absent from toplist/view/redirect, staff hide/restore/delete, non-staff `403`, and seed delete `400`.
+- [x] Check: `npm test`, `npm run typecheck` and `npm run build` pass.
 
 ### Task 4: Account state, saved items, launch progress and shared context
 - **Files:** `server/db.ts`, `server/app.ts`, `server/validation.ts`, `server/api.test.ts`, `src/types.ts`, `src/lib/api.ts`, `src/context/AccountContext.tsx`, `src/App.tsx`, `src/lib/storage.ts`.

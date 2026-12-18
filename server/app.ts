@@ -8,16 +8,17 @@ import type { ZodType } from 'zod';
 import { VOTE_COOLDOWN_MS, coverForName } from '../src/data/servers.ts';
 import { toHttpUrl } from '../src/lib/format.ts';
 import type {
+  AccountState,
   AnalyticsDay,
   AnalyticsResponse,
-  OwnerState,
 } from '../src/types.ts';
-import type { AppConfig } from './config.ts';
+import { isAdminEmail, type AppConfig } from './config.ts';
 import {
   openDatabase,
   pruneExpiredAuthTokens,
   pruneExpiredSessions,
   pruneTracking,
+  rowToAccountServer,
   rowToPublicServer,
   utcDay,
   withTransaction,
@@ -32,6 +33,7 @@ import {
   loginSchema,
   registerSchema,
   resetPasswordSchema,
+  visibilitySchema,
 } from './validation.ts';
 import { createMailer, type EmailMessage, type Mailer } from './email.ts';
 
@@ -364,6 +366,23 @@ export function createApp(
     await next();
   };
 
+  const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const user = readSessionUser(c);
+    if (!user) return c.json({ error: 'Sign in to continue.' }, 401);
+    if (!isAdminEmail(user.email, config)) {
+      return c.json({ error: 'You do not have access to this action.' }, 403);
+    }
+    const row = db
+      .prepare('SELECT email_verified_at FROM users WHERE id = ?')
+      .get(user.id) as { email_verified_at: number | null } | undefined;
+    if (!row) return c.json({ error: 'Sign in to continue.' }, 401);
+    if (row.email_verified_at === null) {
+      return c.json({ error: 'Confirm your email to continue.' }, 403);
+    }
+    c.set('user', user);
+    await next();
+  };
+
   function findServer(id: string): ServerRow | undefined {
     if (!id || id.length > 80) return undefined;
     return db.prepare('SELECT * FROM servers WHERE id = ?').get(id) as
@@ -381,13 +400,15 @@ export function createApp(
     const voter = security.ensureVoter(c);
     const now = Date.now();
     const rows = db
-      .prepare('SELECT * FROM servers ORDER BY sort_order ASC, created_at ASC')
+      .prepare(
+        'SELECT * FROM servers WHERE hidden_at IS NULL ORDER BY sort_order ASC, created_at ASC',
+      )
       .all() as unknown as ServerRow[];
     const servers = rows.map(rowToPublicServer);
 
     const recentVotes = db
       .prepare(
-        'SELECT server_id, MAX(created_at) AS last_vote FROM votes WHERE voter_hash = ? AND created_at > ? GROUP BY server_id',
+        'SELECT v.server_id, MAX(v.created_at) AS last_vote FROM votes v JOIN servers s ON s.id = v.server_id WHERE s.hidden_at IS NULL AND v.voter_hash = ? AND v.created_at > ? GROUP BY v.server_id',
       )
       .all(voter.voterHash, now - VOTE_COOLDOWN_MS) as unknown as {
       server_id: string;
@@ -421,7 +442,9 @@ export function createApp(
 
     withTransaction(db, () => {
       const rows = db
-        .prepare('SELECT id FROM servers ORDER BY sort_order ASC')
+        .prepare(
+          'SELECT id FROM servers WHERE hidden_at IS NULL ORDER BY sort_order ASC',
+        )
         .all() as unknown as { id: string }[];
       const insertSeen = db.prepare(
         'INSERT OR IGNORE INTO view_seen (server_id, visitor_hash, day) VALUES (?, ?, ?)',
@@ -445,7 +468,9 @@ export function createApp(
     if (!limit.allowed) return rateLimited(c, limit, 'Too many vote attempts.');
 
     const server = findServer(c.req.param('id'));
-    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (!server || server.hidden_at !== null) {
+      return c.json({ error: 'Listing not found.' }, 404);
+    }
 
     const voter = security.ensureVoter(c);
     const outcome = withTransaction(db, (): VoteOutcome => {
@@ -570,7 +595,9 @@ export function createApp(
   // Outbound link tracker. Only stored http(s) URLs are ever used as targets.
   app.get('/api/go/:id', (c) => {
     const server = findServer(c.req.param('id'));
-    if (!server) return c.text('Listing not found.', 404);
+    if (!server || server.hidden_at !== null) {
+      return c.text('Listing not found.', 404);
+    }
     const target = toHttpUrl(server.website);
     if (!target) return c.text('Listing link is not valid.', 404);
 
@@ -999,29 +1026,101 @@ export function createApp(
     return c.json(rowToPublicServer(row), 201);
   });
 
-  const owner = new Hono<AppEnv>();
-  owner.use('*', requireAuth);
+  const account = new Hono<AppEnv>();
+  account.use('*', requireAuth);
 
-  owner.get('/state', (c) => {
+  account.get('/state', (c) => {
     const user = c.get('user');
-    const ownedRows = db
+    const rows = db
       .prepare(
         'SELECT * FROM servers WHERE owner_user_id = ? ORDER BY sort_order ASC, created_at DESC',
       )
       .all(user.id) as unknown as ServerRow[];
-    const owned = ownedRows.map(rowToPublicServer);
-
-    const state: OwnerState = {
+    const state: AccountState = {
       user: {
         email: user.email,
         createdAt: new Date(Number(user.created_at)).toISOString(),
       },
-      owned,
+      servers: rows.map(rowToAccountServer),
+      isAdmin: isAdminEmail(user.email, config),
     };
     return c.json(state);
   });
 
-  owner.get('/servers/:id/analytics', (c) => {
+  account.patch('/servers/:id', async (c) => {
+    const user = c.get('user');
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (server.owner_user_id !== user.id) {
+      return c.json({ error: 'You do not have access to this listing.' }, 403);
+    }
+    if (Number(server.is_seed) === 1) {
+      return c.json({ error: 'Seed listings are managed by staff.' }, 400);
+    }
+
+    const body = await readJson(c, listingSchema);
+    if (!body.ok) return body.response;
+    const data = body.data;
+    const website = toHttpUrl(data.website);
+    if (!website) {
+      return c.json(
+        { error: 'Enter a web address, like https://example.com.' },
+        400,
+      );
+    }
+
+    const tags = dedupeTags(data.tags);
+    const now = Date.now();
+    let duplicate = false;
+    let missing = false;
+    withTransaction(db, () => {
+      const fresh = findServer(server.id);
+      if (!fresh || fresh.owner_user_id !== user.id) {
+        missing = true;
+        return;
+      }
+      const existing = db
+        .prepare(
+          'SELECT id FROM servers WHERE lower(website) = lower(?) AND id <> ?',
+        )
+        .get(website, server.id);
+      if (existing) {
+        duplicate = true;
+        return;
+      }
+      db.prepare(
+        `UPDATE servers SET
+          name = ?, website = ?, version = ?, era = ?, rates = ?,
+          description = ?, tags = ?, cover = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        data.name,
+        website,
+        data.version,
+        data.era,
+        data.rates ? data.rates : null,
+        data.description,
+        JSON.stringify(tags),
+        coverForName(data.name),
+        now,
+        server.id,
+      );
+    });
+
+    if (missing) return c.json({ error: 'Listing not found.' }, 404);
+    if (duplicate) {
+      return c.json(
+        { error: 'A listing for this website already exists.' },
+        409,
+      );
+    }
+
+    const updated = findServer(server.id);
+    if (!updated) throw new Error('Listing was not updated.');
+    return c.json(rowToPublicServer(updated));
+  });
+
+  account.get('/servers/:id/analytics', (c) => {
     const user = c.get('user');
     const requested = Number(c.req.query('days') ?? '30');
     if (requested !== 7 && requested !== 30 && requested !== 90) {
@@ -1075,7 +1174,7 @@ export function createApp(
     return c.json(response);
   });
 
-  owner.delete('/servers/:id', (c) => {
+  account.delete('/servers/:id', (c) => {
     const user = c.get('user');
     const server = findServer(c.req.param('id'));
     if (!server) return c.json({ error: 'Listing not found.' }, 404);
@@ -1089,7 +1188,38 @@ export function createApp(
     return c.json({ ok: true });
   });
 
-  app.route('/api/owner', owner);
+  const admin = new Hono<AppEnv>();
+  admin.use('*', requireAdmin);
+
+  admin.patch('/servers/:id/visibility', async (c) => {
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    const body = await readJson(c, visibilitySchema);
+    if (!body.ok) return body.response;
+    const now = Date.now();
+    db.prepare(
+      'UPDATE servers SET hidden_at = ?, updated_at = ? WHERE id = ?',
+    ).run(body.data.hidden ? now : null, now, server.id);
+    const updated = findServer(server.id);
+    if (!updated) throw new Error('Listing was not updated.');
+    return c.json(rowToAccountServer(updated));
+  });
+
+  admin.delete('/servers/:id', (c) => {
+    const server = findServer(c.req.param('id'));
+    if (!server) return c.json({ error: 'Listing not found.' }, 404);
+    if (Number(server.is_seed) === 1) {
+      return c.json(
+        { error: 'Seed listings cannot be deleted. Hide them instead.' },
+        400,
+      );
+    }
+    db.prepare('DELETE FROM servers WHERE id = ?').run(server.id);
+    return c.json({ ok: true });
+  });
+
+  app.route('/api/account', account);
+  app.route('/api/admin', admin);
 
   /* ---------------------------------------------------------------- */
   /* Fallbacks and static SPA hosting in production                   */

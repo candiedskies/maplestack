@@ -1,7 +1,7 @@
 import type {
+  AccountState,
   AnalyticsResponse,
   AuthUser,
-  OwnerState,
   PublicServer,
   ServerDraft,
   ToplistResponse,
@@ -151,8 +151,8 @@ export const api = {
     });
   },
 
-  getOwnerState(): Promise<OwnerState> {
-    return request<OwnerState>('/api/owner/state');
+  getAccountState(): Promise<AccountState> {
+    return request<AccountState>('/api/account/state');
   },
 
   addServer(draft: ServerDraft): Promise<PublicServer> {
@@ -162,14 +162,21 @@ export const api = {
     });
   },
 
+  updateServer(id: string, draft: ServerDraft): Promise<PublicServer> {
+    return request<PublicServer>(`/api/account/servers/${encodeId(id)}`, {
+      method: 'PATCH',
+      body: jsonBody(draft),
+    });
+  },
+
   getAnalytics(id: string, days: 7 | 30 | 90): Promise<AnalyticsResponse> {
     return request<AnalyticsResponse>(
-      `/api/owner/servers/${encodeId(id)}/analytics?days=${days}`,
+      `/api/account/servers/${encodeId(id)}/analytics?days=${days}`,
     );
   },
 
   deleteServer(id: string): Promise<{ ok: true }> {
-    return request<{ ok: true }>(`/api/owner/servers/${encodeId(id)}`, {
+    return request<{ ok: true }>(`/api/account/servers/${encodeId(id)}`, {
       method: 'DELETE',
     });
   },

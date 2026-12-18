@@ -2,7 +2,12 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { TOP_LIST_SEEDS } from '../src/data/servers.ts';
-import type { CoverKey, PublicServer, ServerEra } from '../src/types.ts';
+import type {
+  AccountServer,
+  CoverKey,
+  PublicServer,
+  ServerEra,
+} from '../src/types.ts';
 
 export interface ServerRow {
   id: string;
@@ -315,5 +320,12 @@ export function rowToPublicServer(row: ServerRow): PublicServer {
     cover: row.cover,
     order: Number(row.sort_order),
     isCustom: row.is_seed === 0,
+  };
+}
+
+export function rowToAccountServer(row: ServerRow): AccountServer {
+  return {
+    ...rowToPublicServer(row),
+    hidden: row.hidden_at !== null,
   };
 }

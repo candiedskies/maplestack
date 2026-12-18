@@ -74,8 +74,8 @@ function validateForm(form: FormState): {
     if (seen.has(key)) continue;
     seen.add(key);
     tags.push(tag.slice(0, 24));
+    if (tags.length === 4) break;
   }
-  if (tags.length > 4) errors.tags = 'Use up to 4 tags.';
 
   if (!form.confirm) {
     errors.confirm = 'Please confirm you can list this server.';
@@ -364,20 +364,11 @@ export function SubmitServerModal({
               placeholder="Classic, No P2W, Browser"
               autoComplete="off"
               maxLength={120}
-              aria-invalid={Boolean(errors.tags)}
-              aria-describedby={
-                errors.tags ? 'server-tags-error' : 'server-tags-hint'
-              }
+              aria-describedby="server-tags-hint"
             />
-            {errors.tags ? (
-              <span className="field-error" id="server-tags-error">
-                {errors.tags}
-              </span>
-            ) : (
-              <span className="field-hint" id="server-tags-hint">
-                Up to 4 tags, separated by commas.
-              </span>
-            )}
+            <span className="field-hint" id="server-tags-hint">
+              The first 4 tags are kept, separated by commas.
+            </span>
           </div>
 
           <div className="field full">

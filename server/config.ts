@@ -18,6 +18,29 @@ export interface AppConfig {
   resendApiKey: string;
   emailFrom: string;
   appBaseUrl: string;
+  adminEmails: string[];
+}
+
+export function isAdminEmail(email: string, config: AppConfig): boolean {
+  return config.adminEmails.includes(email.trim().toLowerCase());
+}
+
+function loadAdminEmails(raw: string | undefined): string[] {
+  const values = (raw ?? '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  for (const value of values) {
+    if (
+      value.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+    ) {
+      throw new Error(
+        'ADMIN_EMAILS must be a comma-separated list of valid email addresses.',
+      );
+    }
+  }
+  return [...new Set(values)];
 }
 
 function parsePort(raw: string | undefined): number | null {
@@ -111,6 +134,7 @@ export function loadConfig(): AppConfig {
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
+  const adminEmails = loadAdminEmails(env.ADMIN_EMAILS);
   const cookiePrefix = isProduction ? '__Host-' : '';
   const appBaseUrl = loadAppBaseUrl(env.APP_BASE_URL, isProduction);
   const resendApiKey = env.RESEND_API_KEY?.trim() || '';
@@ -147,5 +171,6 @@ export function loadConfig(): AppConfig {
     resendApiKey,
     emailFrom,
     appBaseUrl,
+    adminEmails,
   };
 }

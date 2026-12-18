@@ -28,9 +28,10 @@ import { SubmitServerModal } from '../components/SubmitServerModal';
 import { api, ApiError } from '../lib/api';
 import { formatCompact, formatDate, formatNumber } from '../lib/format';
 import type {
+  AccountServer,
+  AccountState,
   AnalyticsResponse,
-  OwnerServer,
-  OwnerState,
+  PublicServer,
   ServerDraft,
 } from '../types';
 
@@ -48,7 +49,7 @@ function formatPercent(rate: number): string {
   return `${Number.isInteger(percent) ? percent : percent.toFixed(1)}%`;
 }
 
-function eraShort(era: OwnerServer['era']): string {
+function eraShort(era: AccountServer['era']): string {
   if (era === 'classic') return 'Classic';
   if (era === 'postbb') return 'Post-BB';
   return 'Modern';
@@ -215,7 +216,7 @@ export function OwnersPage() {
   const linkToken =
     new URLSearchParams(location.search).get('token')?.trim() ?? '';
 
-  const [state, setState] = useState<OwnerState | null>(null);
+  const [state, setState] = useState<AccountState | null>(null);
   const [checking, setChecking] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -269,7 +270,7 @@ export function OwnersPage() {
     setChecking(true);
     setLoadError(null);
     try {
-      const next = await api.getOwnerState();
+      const next = await api.getAccountState();
       setState(next);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -326,8 +327,8 @@ export function OwnersPage() {
     })();
   }, [isConfirmRoute, linkToken, navigate, showToast]);
 
-  const reloadState = useCallback(async (): Promise<OwnerState | null> => {
-    const next = await api.getOwnerState();
+  const reloadState = useCallback(async (): Promise<AccountState | null> => {
+    const next = await api.getAccountState();
     setState(next);
     setLoadError(null);
     return next;
@@ -442,7 +443,7 @@ export function OwnersPage() {
       }
       await api.login(cleanEmail, password);
       setPassword('');
-      const next = await api.getOwnerState();
+      const next = await api.getAccountState();
       setState(next);
       showToast('Signed in.');
     } catch (err) {
@@ -566,7 +567,7 @@ export function OwnersPage() {
   }
 
   async function handleAddListing(draft: ServerDraft) {
-    let server: OwnerServer;
+    let server: PublicServer;
     try {
       server = await api.addServer(draft);
     } catch (err) {
@@ -601,7 +602,7 @@ export function OwnersPage() {
     }
   }
 
-  function toggleAnalytics(server: OwnerServer) {
+  function toggleAnalytics(server: AccountServer) {
     if (analyticsId === server.id) {
       closeAnalytics();
       return;
@@ -1156,14 +1157,14 @@ export function OwnersPage() {
                   </p>
                 </div>
 
-                {state.owned.length === 0 ? (
+                {state.servers.length === 0 ? (
                   <div className="empty-state owner-empty">
                     <h3>No listings yet.</h3>
                     <p>Add your server with the button above.</p>
                   </div>
                 ) : (
                   <div className="owned-list">
-                    {state.owned.map((server) => {
+                    {state.servers.map((server) => {
                       const analyticsOpen = analyticsId === server.id;
                       const deleteBusy = busyAction === `delete-${server.id}`;
                       const visitHref = `/api/go/${encodeURIComponent(server.id)}`;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createApp, formatWait } from './app.ts';
-import { loadConfig, type AppConfig } from './config.ts';
+import { isAdminEmail, loadConfig, type AppConfig } from './config.ts';
 import { openDatabase } from './db.ts';
 import type { EmailMessage, Mailer } from './email.ts';
 
@@ -45,6 +45,7 @@ function setupApp(
     resendApiKey: '',
     emailFrom: 'MapleStack <noreply@maplestack.test>',
     appBaseUrl: 'http://localhost:3000',
+    adminEmails: [],
     ...overrides,
   };
   const sent: EmailMessage[] = [];
@@ -151,13 +152,21 @@ interface PublicServerShape {
   id: string;
   name: string;
   website: string;
+  version: string;
+  era: string;
+  rates?: string;
+  description: string;
+  tags: string[];
   votes: number;
+  cover: string;
+  order: number;
   isCustom: boolean;
 }
 
-interface OwnerStateShape {
+interface AccountStateShape {
   user: { email: string };
-  owned: PublicServerShape[];
+  servers: (PublicServerShape & { hidden: boolean })[];
+  isAdmin: boolean;
 }
 
 interface AnalyticsShape {
@@ -401,8 +410,9 @@ test('owner accounts: email confirmation, login, logout and state guards', async
   try {
     const client = createClient(app, BASE, '198.51.100.21');
 
-    const stateProbe = await client.request('/api/owner/state');
+    const stateProbe = await client.request('/api/account/state');
     assert.equal(stateProbe.status, 401);
+    assert.equal((await client.request('/api/owner/state')).status, 404);
 
     const weakPassword = await register(
       client,
@@ -512,15 +522,16 @@ test('owner accounts: email confirmation, login, logout and state guards', async
     );
     assert.equal(duplicate.status, 409);
 
-    const state = await client.request('/api/owner/state');
+    const state = await client.request('/api/account/state');
     assert.equal(state.status, 200);
-    const stateBody = await readJson<OwnerStateShape>(state);
+    const stateBody = await readJson<AccountStateShape>(state);
     assert.equal(stateBody.user.email, 'owner1@example.com');
-    assert.deepEqual(stateBody.owned, []);
+    assert.deepEqual(stateBody.servers, []);
+    assert.equal(stateBody.isAdmin, false);
 
     const logout = await client.request('/api/auth/logout', { method: 'POST' });
     assert.equal(logout.status, 200);
-    assert.equal((await client.request('/api/owner/state')).status, 401);
+    assert.equal((await client.request('/api/account/state')).status, 401);
 
     const wrongPassword = await client.request('/api/auth/login', {
       method: 'POST',
@@ -536,7 +547,7 @@ test('owner accounts: email confirmation, login, logout and state guards', async
     });
     assert.equal(login.status, 200);
     assert.ok(client.cookies.has('maplestack_session'));
-    assert.equal((await client.request('/api/owner/state')).status, 200);
+    assert.equal((await client.request('/api/account/state')).status, 200);
   } finally {
     cleanup();
   }
@@ -562,12 +573,16 @@ test('listings, analytics, votes and ownership boundaries', async () => {
 
     const firstListing = await owner.request('/api/servers', {
       method: 'POST',
-      body: listingDraft(1),
+      body: {
+        ...listingDraft(1),
+        tags: [' Classic ', 'classic', '1x', 'Social', 'Extra', 'Fifth'],
+      },
     });
     assert.equal(firstListing.status, 201);
     const customServer = await readJson<PublicServerShape>(firstListing);
     assert.equal(customServer.isCustom, true);
     assert.equal('verified' in customServer, false);
+    assert.deepEqual(customServer.tags, ['Classic', '1x', 'Social', 'Extra']);
 
     // A new listing is live at once and appears in the public top list.
     const listAfterCreate = await readJson<{ servers: PublicServerShape[] }>(
@@ -585,9 +600,50 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.match(duplicateError, /already exists/);
     assert.doesNotMatch(duplicateError, /claim/i);
 
+    // Owners can edit their own listing and tags are trimmed, deduped and capped at 4.
+    const edited = await owner.request(`/api/account/servers/${customServer.id}`, {
+      method: 'PATCH',
+      body: {
+        name: 'Maple Test Edited',
+        website: 'https://maple-test-1.example',
+        version: 'v92',
+        era: 'postbb',
+        rates: '2x EXP',
+        description: 'An edited test server with a new version and rates.',
+        tags: [' Classic ', 'classic', '1x', 'Social', 'Extra', 'Fifth'],
+      },
+    });
+    assert.equal(edited.status, 200);
+    const editedServer = await readJson<PublicServerShape>(edited);
+    assert.equal(editedServer.id, customServer.id);
+    assert.equal(editedServer.name, 'Maple Test Edited');
+    assert.equal(editedServer.version, 'v92');
+    assert.equal(editedServer.era, 'postbb');
+    assert.equal(editedServer.rates, '2x EXP');
+    assert.equal(editedServer.description, 'An edited test server with a new version and rates.');
+    assert.deepEqual(editedServer.tags, ['Classic', '1x', 'Social', 'Extra']);
+    assert.equal('verified' in editedServer, false);
+
+    const secondListing = await owner.request('/api/servers', {
+      method: 'POST',
+      body: listingDraft(2),
+    });
+    assert.equal(secondListing.status, 201);
+    const secondServer = await readJson<PublicServerShape>(secondListing);
+
+    const duplicateEdit = await owner.request(`/api/account/servers/${customServer.id}`, {
+      method: 'PATCH',
+      body: { ...listingDraft(1), website: secondServer.website },
+    });
+    assert.equal(duplicateEdit.status, 409);
+    assert.match(
+      (await readJson<{ error: string }>(duplicateEdit)).error,
+      /already exists/,
+    );
+
     // Owners can see analytics for a new listing right away.
     const emptyAnalytics = await owner.request(
-      `/api/owner/servers/${customServer.id}/analytics?days=7`,
+      `/api/account/servers/${customServer.id}/analytics?days=7`,
     );
     assert.equal(emptyAnalytics.status, 200);
     const emptyData = await readJson<AnalyticsShape>(emptyAnalytics);
@@ -599,24 +655,27 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       clickRate: 0,
     });
 
-    let state = await readJson<OwnerStateShape>(
-      await owner.request('/api/owner/state'),
+    let state = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
     );
-    assert.equal(state.owned.length, 1);
-    assert.equal(state.owned[0]?.id, customServer.id);
-    assert.equal('verified' in (state.owned[0] ?? {}), false);
+    assert.equal(state.servers.length, 2);
+    assert.equal(state.servers[0]?.id, customServer.id);
+    assert.equal(state.servers[0]?.hidden, false);
+    assert.equal(state.isAdmin, false);
+    assert.equal('verified' in (state.servers[0] ?? {}), false);
 
-    // The old claim and DNS verification routes are gone.
+    // The old owner routes and the removed claim/verify routes are gone.
+    assert.equal((await owner.request('/api/owner/state')).status, 404);
     for (const action of ['claim', 'verify']) {
       const removed = await owner.request(
-        `/api/owner/servers/${customServer.id}/${action}`,
+        `/api/account/servers/${customServer.id}/${action}`,
         { method: 'POST' },
       );
       assert.equal(removed.status, 404);
     }
 
     const badDays = await owner.request(
-      `/api/owner/servers/${customServer.id}/analytics?days=10`,
+      `/api/account/servers/${customServer.id}/analytics?days=10`,
     );
     assert.equal(badDays.status, 400);
 
@@ -653,7 +712,7 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.doesNotMatch(repeatBody.error, /60m/);
 
     const analytics = await owner.request(
-      `/api/owner/servers/${customServer.id}/analytics?days=7`,
+      `/api/account/servers/${customServer.id}/analytics?days=7`,
     );
     assert.equal(analytics.status, 200);
     const data = await readJson<AnalyticsShape>(analytics);
@@ -669,7 +728,7 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.equal(today.clicks, 1);
     assert.equal(today.votes, 1);
 
-    // A second account cannot read analytics or delete the first owner's listing.
+    // A second account cannot read analytics, edit or delete the first owner's listing.
     const other = createClient(app, BASE, '198.51.100.41');
     await registerConfirmed(
       other,
@@ -683,22 +742,29 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       .get('owner1@example.com') as { id: string };
 
     assert.equal(
-      (await other.request(`/api/owner/servers/${customServer.id}/analytics?days=30`))
+      (await other.request(`/api/account/servers/${customServer.id}/analytics?days=30`))
         .status,
       403,
     );
     assert.equal(
-      (await other.request(`/api/owner/servers/${customServer.id}`, { method: 'DELETE' }))
+      (await other.request(`/api/account/servers/${customServer.id}`, {
+        method: 'PATCH',
+        body: listingDraft(6),
+      })).status,
+      403,
+    );
+    assert.equal(
+      (await other.request(`/api/account/servers/${customServer.id}`, { method: 'DELETE' }))
         .status,
       403,
     );
-    const otherState = await readJson<OwnerStateShape>(
-      await other.request('/api/owner/state'),
+    const otherState = await readJson<AccountStateShape>(
+      await other.request('/api/account/state'),
     );
-    assert.equal(otherState.owned.length, 0);
+    assert.equal(otherState.servers.length, 0);
 
     // There is no pending-listing cap: more listings go live at once.
-    for (let index = 2; index <= 6; index += 1) {
+    for (let index = 3; index <= 6; index += 1) {
       const added = await owner.request('/api/servers', {
         method: 'POST',
         body: listingDraft(index),
@@ -709,17 +775,17 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       assert.equal('verified' in addedServer, false);
     }
 
-    state = await readJson<OwnerStateShape>(
-      await owner.request('/api/owner/state'),
+    state = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
     );
-    assert.equal(state.owned.length, 6);
+    assert.equal(state.servers.length, 6);
     const listAfterAdds = await readJson<{ servers: PublicServerShape[] }>(
       await owner.request('/api/toplist'),
     );
     assert.equal(listAfterAdds.servers.length, SEED_COUNT + 6);
 
     // A stored URL with an unsafe scheme is never used for a redirect.
-    const remaining = state.owned.find((item) => item.id !== customServer.id);
+    const remaining = state.servers.find((item) => item.id !== customServer.id);
     assert.ok(remaining);
     db.prepare('UPDATE servers SET website = ? WHERE id = ?').run(
       'javascript:alert(1)',
@@ -731,7 +797,7 @@ test('listings, analytics, votes and ownership boundaries', async () => {
 
     // Owners can delete their own non-seed listings, but never seed listings.
     assert.equal(
-      (await owner.request(`/api/owner/servers/${remaining.id}`, { method: 'DELETE' }))
+      (await owner.request(`/api/account/servers/${remaining.id}`, { method: 'DELETE' }))
         .status,
       200,
     );
@@ -739,13 +805,223 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       ownerUser.id,
       'maplelegends',
     );
-    const deleteSeed = await owner.request('/api/owner/servers/maplelegends', {
+    const deleteSeed = await owner.request('/api/account/servers/maplelegends', {
       method: 'DELETE',
     });
     assert.equal(deleteSeed.status, 400);
     assert.equal(
       (await readJson<{ error: string }>(deleteSeed)).error,
       'Seed listings cannot be deleted.',
+    );
+    const editSeed = await owner.request('/api/account/servers/maplelegends', {
+      method: 'PATCH',
+      body: listingDraft(7),
+    });
+    assert.equal(editSeed.status, 400);
+    assert.match(
+      (await readJson<{ error: string }>(editSeed)).error,
+      /managed by staff/,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test('staff moderation: hide, restore and delete listings', async () => {
+  const { app, db, sent, cleanup } = setupApp({
+    adminEmails: ['admin@example.com'],
+  });
+  try {
+    const admin = createClient(app, BASE, '198.51.100.71');
+    await registerConfirmed(
+      admin,
+      sent,
+      'admin@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.72',
+    );
+    const adminState = await readJson<AccountStateShape>(
+      await admin.request('/api/account/state'),
+    );
+    assert.equal(adminState.isAdmin, true);
+    assert.deepEqual(adminState.servers, []);
+
+    const owner = createClient(app, BASE, '198.51.100.73');
+    await registerConfirmed(
+      owner,
+      sent,
+      'mod-owner@example.com',
+      'Another-Long-Pass-42',
+      '198.51.100.74',
+    );
+    const ownerState = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
+    );
+    assert.equal(ownerState.isAdmin, false);
+
+    const created = await owner.request('/api/servers', {
+      method: 'POST',
+      body: listingDraft(1),
+    });
+    assert.equal(created.status, 201);
+    const customServer = await readJson<PublicServerShape>(created);
+
+    const anonymous = createClient(app, BASE, '198.51.100.75');
+    assert.equal(
+      (await anonymous.request(`/api/admin/servers/${customServer.id}/visibility`, {
+        method: 'PATCH',
+        body: { hidden: true },
+      })).status,
+      401,
+    );
+    assert.equal(
+      (await owner.request(`/api/admin/servers/${customServer.id}/visibility`, {
+        method: 'PATCH',
+        body: { hidden: true },
+      })).status,
+      403,
+    );
+    assert.equal(
+      (await owner.request(`/api/admin/servers/${customServer.id}`, {
+        method: 'DELETE',
+      })).status,
+      403,
+    );
+    assert.equal(
+      (await admin.request(`/api/admin/servers/${customServer.id}/visibility`, {
+        method: 'PATCH',
+        body: { hidden: 'yes' },
+      })).status,
+      400,
+    );
+
+    // Staff hide a custom listing. The owner still sees it and can read analytics.
+    const hide = await admin.request(
+      `/api/admin/servers/${customServer.id}/visibility`,
+      { method: 'PATCH', body: { hidden: true } },
+    );
+    assert.equal(hide.status, 200);
+    const hiddenListing = await readJson<PublicServerShape & { hidden: boolean }>(hide);
+    assert.equal(hiddenListing.id, customServer.id);
+    assert.equal(hiddenListing.hidden, true);
+
+    const hiddenOwnerState = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
+    );
+    assert.equal(hiddenOwnerState.servers.length, 1);
+    assert.equal(hiddenOwnerState.servers[0]?.id, customServer.id);
+    assert.equal(hiddenOwnerState.servers[0]?.hidden, true);
+    assert.equal(
+      (await owner.request(`/api/account/servers/${customServer.id}/analytics?days=7`))
+        .status,
+      200,
+    );
+
+    // Hidden listings are absent from the top list, views, votes and redirects.
+    const visitor = createClient(app, BASE, '198.51.100.76');
+    const hiddenToplist = await readJson<{ servers: PublicServerShape[] }>(
+      await visitor.request('/api/toplist'),
+    );
+    assert.ok(!hiddenToplist.servers.some((item) => item.id === customServer.id));
+    const viewsBefore = db
+      .prepare('SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?')
+      .get(customServer.id) as { count: number };
+    assert.equal(Number(viewsBefore.count), 0);
+    assert.equal(
+      (await visitor.request('/api/toplist/view', { method: 'POST' })).status,
+      200,
+    );
+    const viewsAfter = db
+      .prepare('SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?')
+      .get(customServer.id) as { count: number };
+    assert.equal(Number(viewsAfter.count), 0);
+    const hiddenStats = db
+      .prepare('SELECT COALESCE(SUM(views), 0) AS views FROM daily_stats WHERE server_id = ?')
+      .get(customServer.id) as { views: number };
+    assert.equal(Number(hiddenStats.views), 0);
+    assert.equal(
+      (await visitor.request(`/api/servers/${customServer.id}/vote`, {
+        method: 'POST',
+      })).status,
+      404,
+    );
+    const hiddenRedirect = await visitor.request(`/api/go/${customServer.id}`);
+    assert.equal(hiddenRedirect.status, 404);
+    assert.equal(await hiddenRedirect.text(), 'Listing not found.');
+
+    // Staff restore the custom listing.
+    const restore = await admin.request(
+      `/api/admin/servers/${customServer.id}/visibility`,
+      { method: 'PATCH', body: { hidden: false } },
+    );
+    assert.equal(restore.status, 200);
+    assert.equal(
+      (await readJson<PublicServerShape & { hidden: boolean }>(restore)).hidden,
+      false,
+    );
+    const restoredToplist = await readJson<{ servers: PublicServerShape[] }>(
+      await visitor.request('/api/toplist'),
+    );
+    assert.ok(restoredToplist.servers.some((item) => item.id === customServer.id));
+    const restoredRedirect = await visitor.request(`/api/go/${customServer.id}`);
+    assert.equal(restoredRedirect.status, 302);
+
+    // Staff can hide and restore seed listings, but cannot delete them.
+    const hideSeed = await admin.request(
+      '/api/admin/servers/maplelegends/visibility',
+      { method: 'PATCH', body: { hidden: true } },
+    );
+    assert.equal(hideSeed.status, 200);
+    assert.equal(
+      (await readJson<PublicServerShape & { hidden: boolean }>(hideSeed)).hidden,
+      true,
+    );
+    const seedHiddenToplist = await readJson<{ servers: PublicServerShape[] }>(
+      await visitor.request('/api/toplist'),
+    );
+    assert.ok(!seedHiddenToplist.servers.some((item) => item.id === 'maplelegends'));
+    const restoreSeed = await admin.request(
+      '/api/admin/servers/maplelegends/visibility',
+      { method: 'PATCH', body: { hidden: false } },
+    );
+    assert.equal(restoreSeed.status, 200);
+    assert.equal(
+      (await readJson<PublicServerShape & { hidden: boolean }>(restoreSeed)).hidden,
+      false,
+    );
+    const seedRestoredToplist = await readJson<{ servers: PublicServerShape[] }>(
+      await visitor.request('/api/toplist'),
+    );
+    assert.ok(seedRestoredToplist.servers.some((item) => item.id === 'maplelegends'));
+    const deleteSeed = await admin.request('/api/admin/servers/maplelegends', {
+      method: 'DELETE',
+    });
+    assert.equal(deleteSeed.status, 400);
+    assert.match(
+      (await readJson<{ error: string }>(deleteSeed)).error,
+      /Hide them instead/,
+    );
+
+    // Staff can delete owner-added listings.
+    const deleteCustom = await admin.request(
+      `/api/admin/servers/${customServer.id}`,
+      { method: 'DELETE' },
+    );
+    assert.equal(deleteCustom.status, 200);
+    assert.deepEqual(await readJson(deleteCustom), { ok: true });
+    const stateAfterDelete = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
+    );
+    assert.equal(stateAfterDelete.servers.length, 0);
+    const toplistAfterDelete = await readJson<{ servers: PublicServerShape[] }>(
+      await visitor.request('/api/toplist'),
+    );
+    assert.ok(!toplistAfterDelete.servers.some((item) => item.id === customServer.id));
+    assert.equal(
+      (await admin.request(`/api/admin/servers/${customServer.id}`, {
+        method: 'DELETE',
+      })).status,
+      404,
     );
   } finally {
     cleanup();
@@ -1161,7 +1437,7 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
       ip: '198.51.100.85',
     });
     assert.equal(oldDeviceLogin.status, 200);
-    assert.equal((await otherDevice.request('/api/owner/state')).status, 200);
+    assert.equal((await otherDevice.request('/api/account/state')).status, 200);
 
     const sentBeforeUnknown = sent.length;
     const unknownForgot = await client.request('/api/auth/password/forgot', {
@@ -1261,10 +1537,10 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
       'reset-owner@example.com',
     );
     assert.ok(client.cookies.has('maplestack_session'));
-    assert.equal((await client.request('/api/owner/state')).status, 200);
+    assert.equal((await client.request('/api/account/state')).status, 200);
 
     // Old sessions on other devices are signed out.
-    assert.equal((await otherDevice.request('/api/owner/state')).status, 401);
+    assert.equal((await otherDevice.request('/api/account/state')).status, 401);
 
     const reused = await client.request('/api/auth/password/reset', {
       method: 'POST',
@@ -1286,7 +1562,7 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
       ip: '198.51.100.98',
     });
     assert.equal(freshLoginResponse.status, 200);
-    assert.equal((await freshLogin.request('/api/owner/state')).status, 200);
+    assert.equal((await freshLogin.request('/api/account/state')).status, 200);
 
     // A reset link also confirms an unverified email address.
     const unconfirmed = createClient(app, BASE, '198.51.100.99');
@@ -1319,7 +1595,7 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
       },
     );
     assert.equal(unconfirmedReset.status, 200);
-    assert.equal((await unconfirmed.request('/api/owner/state')).status, 200);
+    assert.equal((await unconfirmed.request('/api/account/state')).status, 200);
     const unconfirmedLogin = createClient(app, BASE, '198.51.100.103');
     const unconfirmedLoginResponse = await unconfirmedLogin.request(
       '/api/auth/login',
@@ -1404,6 +1680,65 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
     assert.equal(ipBlocked.status, 429);
   } finally {
     cleanup();
+  }
+});
+
+test('ADMIN_EMAILS normalizes addresses and rejects invalid values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maplestack-admin-config-'));
+  try {
+    const base = {
+      NODE_ENV: 'development',
+      DATABASE_PATH: join(dir, 'config.db'),
+      APP_SECRET: SECRET,
+      APP_BASE_URL: 'http://localhost:3000',
+      EMAIL_FROM: 'MapleStack <noreply@localhost>',
+      RESEND_API_KEY: '',
+    };
+    withEnv(
+      {
+        ...base,
+        ADMIN_EMAILS: ' Admin@Example.com , ops@example.com, admin@example.com ',
+      },
+      () => {
+        const config = loadConfig();
+        assert.deepEqual(config.adminEmails, [
+          'admin@example.com',
+          'ops@example.com',
+        ]);
+        assert.equal(isAdminEmail(' ADMIN@EXAMPLE.COM ', config), true);
+        assert.equal(isAdminEmail('user@example.com', config), false);
+      },
+    );
+    withEnv({ ...base, ADMIN_EMAILS: '' }, () => {
+      assert.deepEqual(loadConfig().adminEmails, []);
+    });
+    withEnv(
+      { ...base, ADMIN_EMAILS: 'admin@example.com, not-an-email' },
+      () => {
+        assert.throws(
+          () => loadConfig(),
+          /ADMIN_EMAILS must be a comma-separated list of valid email addresses/,
+        );
+      },
+    );
+    withEnv(
+      {
+        ...base,
+        NODE_ENV: 'production',
+        APP_BASE_URL: 'https://maple.example',
+        RESEND_API_KEY: 're_test_key',
+        EMAIL_FROM: 'MapleStack <noreply@maple.example>',
+        ADMIN_EMAILS: 'bad@',
+      },
+      () => {
+        assert.throws(
+          () => loadConfig(),
+          /ADMIN_EMAILS must be a comma-separated list of valid email addresses/,
+        );
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -1555,7 +1890,7 @@ test('production config and HTTPS cookie/origin protections', async () => {
         confirmed.headers.get('strict-transport-security') ?? '',
         /max-age=31536000/,
       );
-      assert.equal((await client.request('/api/owner/state')).status, 200);
+      assert.equal((await client.request('/api/account/state')).status, 200);
 
       const httpOrigin = await client.request('/api/auth/logout', {
         method: 'POST',

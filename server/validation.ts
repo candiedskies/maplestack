@@ -75,7 +75,10 @@ export const listingSchema = z.object({
     .max(240, 'Keep the description under 240 characters.'),
   tags: z
     .array(z.string().trim().min(1).max(24, 'Keep each tag to 24 characters.'))
-    .max(4, 'Use up to 4 tags.')
     .optional()
     .default([]),
+});
+
+export const visibilitySchema = z.object({
+  hidden: z.boolean(),
 });

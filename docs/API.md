@@ -32,8 +32,6 @@ The API is served by Hono from the same origin as the frontend under `/api`. In 
 | `POST /api/auth/password/forgot` | 5 / hour / IP; 3 / 15 min / email fingerprint |
 | `POST /api/auth/password/reset` | 20 / 15 min / IP |
 | `POST /api/servers` | 10 / hour / IP; 10 / hour / account |
-| `POST /api/owner/servers/:id/claim` | 30 / hour / account |
-| `POST /api/owner/servers/:id/verify` | 20 / 10 min / account |
 
 The `429` error message includes a wait such as `Try again in 24h.` or `Try again in 15m.`.
 
@@ -64,7 +62,6 @@ Response:
       "online": 520,
       "onlineNote": "legends.ml snapshot, Dec 18 2026 (3,815 daily players)",
       "votes": 186,
-      "verified": true,
       "since": "2015",
       "listedYear": 2015,
       "cover": "gold",
@@ -78,8 +75,8 @@ Response:
 }
 ```
 
-- `servers` includes all seed and custom listings. `votes` is the cumulative server counter.
-- `votedAt` contains only this voter's votes inside the current 24-hour cooldown window, keyed by server id.
+- `servers` includes visible seed and custom listings. Hidden listings (`hidden_at IS NOT NULL`) are left out. `votes` is the cumulative server counter.
+- `votedAt` contains only this voter's votes inside the current 24-hour cooldown window, keyed by visible server id. Hidden listing ids are not included.
 - `myVotes` is this voter's cumulative accepted vote total.
 - `cooldownMs` is 24 hours.
 
@@ -88,7 +85,7 @@ Response:
 Tracks one view per visitor, per listing, per UTC day. Ensures a voter cookie.
 
 - Rate limit: 120 / hour / IP.
-- Inserts a `view_seen` row for every server where this visitor has not been seen today, increments `daily_stats.views` for those servers, and prunes old tracking rows.
+- Inserts a `view_seen` row for every visible server where this visitor has not been seen today, increments `daily_stats.views` for those servers, and prunes old tracking rows. Hidden listings are skipped.
 
 Response: `{ "ok": true }`.
 
@@ -112,7 +109,7 @@ Blocked votes return `429` with a `Retry-After` header and one of these codes:
 - `ip_limit` — this IP has 8 accepted votes for this server in the last 24 hours.
 - `ip_rate` — this IP has 30 accepted votes across all servers in the last hour.
 
-Other errors: `404` if the listing does not exist; generic `429` for more than 60 vote attempts in 10 minutes from one IP.
+Other errors: `404` if the listing does not exist or is hidden; generic `429` for more than 60 vote attempts in 10 minutes from one IP.
 
 An accepted vote inserts a `votes` row, increments `servers.votes`, `voter_totals.votes`, and today's `daily_stats.votes`, then prunes old tracking rows.
 
@@ -121,7 +118,7 @@ An accepted vote inserts a `votes` row, increments `servers.votes`, `voter_total
 Redirects to the listing website with `302`.
 
 - Only stored `http://` or `https://` URLs are redirected; other stored schemes return `404` with plain text `Listing link is not valid.`.
-- Unknown listings return `404` with plain text `Listing not found.`.
+- Unknown and hidden listings return `404` with plain text `Listing not found.`.
 - Counts a click in today's `daily_stats.clicks` when under the click rate limit (240 / hour / IP).
 
 ## Owner authentication
@@ -203,7 +200,7 @@ Body:
 - Password follows the same 12–128 character and email-local-part rules.
 - On success: consumes all auth tokens for the user, updates the password hash, sets `email_verified_at` if it was null, deletes all sessions for the user, creates a new session, sets the session cookie, and returns `{ "user": { "email", "createdAt" } }`.
 
-## Authenticated owner routes
+## Authenticated account routes
 
 All routes below require a valid session cookie. Missing, invalid or expired sessions return `401 { "error": "Sign in to continue." }`.
 
@@ -231,90 +228,64 @@ Validation and rules:
 - `era`: `classic`, `postbb` or `modern`.
 - `rates`: optional, max 80 characters; empty string stores `null`.
 - `description`: 20–240 characters.
-- `tags`: optional, up to 4; each 1–24 characters; backend trims, removes duplicates case-insensitively, and keeps the first 4.
-- Rate limits: 10 / hour / IP and 10 / hour / account.
-- An owner can have at most 5 unverified listings. A 6th returns `409 { "error": "Verify or remove your pending listings before adding more." }`.
-- A duplicate website (case-insensitive) returns `409`.
-- New listing fields: random ID from a slug of the name plus 6 hex characters, `votes: 0`, `verified: false`, `online: null`, `listedYear: current UTC year`, deterministic `cover` from `coverForName()`, `sort_order = max + 1`, `isCustom: true`, and a claim token.
+- `tags`: optional; each 1–24 characters; the backend trims, removes duplicates case-insensitively, and keeps the first 4. Extra tags are dropped without an error.
+- Rate limits: 10 / hour / IP and 10 / hour / account. There is no pending-listing cap.
+- A duplicate website (case-insensitive) returns `409 { "error": "A listing for this website already exists." }`.
+- New listing fields: random ID from a slug of the name plus 6 hex characters, `votes: 0`, `online: null`, `listedYear: current UTC year`, deterministic `cover` from `coverForName()`, `sort_order = max + 1`, `isCustom: true`, and `owner_user_id` set to the current user. It is live at once.
 
-Success `201`:
+Success `201`: returns the public server object directly:
 
 ```json
 {
-  "server": {
-    "id": "maple-test-a1b2c3",
-    "name": "Maple Test",
-    "verified": false,
-    "isCustom": true,
-    "claim": {
-      "hostname": "maple-test.example",
-      "recordName": "_maplestack.maple-test.example",
-      "recordValue": "maplestack-verify=<32 hex chars>"
-    }
-  }
+  "id": "maple-test-a1b2c3",
+  "name": "Maple Test",
+  "website": "https://maple-test.example",
+  "votes": 0,
+  "isCustom": true
 }
 ```
 
-The `server` object also includes all public fields from `GET /api/toplist`.
+The object includes all public fields from `GET /api/toplist`.
 
-### `GET /api/owner/state`
+### `GET /api/account/state`
 
-Returns the signed-in user's dashboard state:
+Returns the signed-in user's account state:
 
 ```json
 {
   "user": { "email": "owner@example.com", "createdAt": "..." },
-  "owned": [
+  "servers": [
     {
-      "id": "maplelegends",
-      "name": "MapleLegends",
-      "verified": true,
-      "isCustom": false,
-      "claim": null
+      "id": "maple-test-a1b2c3",
+      "name": "Maple Test",
+      "hidden": false,
+      "isCustom": true
     }
   ],
-  "available": [
-    {
-      "id": "yuna-ms",
-      "name": "YunaMS",
-      "website": "https://yuna.ms/",
-      "verified": true,
-      "claim": null
-    }
-  ]
+  "isAdmin": false
 }
 ```
 
-- `owned`: listings where `owner_user_id` is the current user, sorted by `sort_order` then newest first. Unverified owned listings include their `claim` TXT details; verified listings have `claim: null`.
-- `available`: all listings with `owner_user_id IS NULL`, sorted by `sort_order` then oldest first. Includes `claim` details if this user already started a claim. Does not include listings owned by someone else.
+- `servers`: listings where `owner_user_id` is the current user, including hidden listings, sorted by `sort_order` then newest first. Each server has all public fields plus `hidden: boolean`. Hidden listings have `hidden: true`.
+- `isAdmin`: true when the current user's email is in `ADMIN_EMAILS`. This flag does not grant access by itself; the admin routes also check the database confirmation state and the allowlist.
+- Later tasks add saved items, progress and submissions to this object.
 
-### `POST /api/owner/servers/:id/claim`
+### `PATCH /api/account/servers/:id`
 
-Starts or resumes a claim for a listing.
+Edits an owner-added listing. The signed-in user must own the listing. Body fields and rules are the same as `POST /api/servers` (name, website, version, era, optional rates, description, tags).
 
-- Rate limit: 30 / hour / account.
 - `404` if the listing does not exist.
-- `409` if another owner owns the listing.
-- If the listing is already owned and verified by this user, returns `200 { "claim": null }`.
-- Otherwise creates a claim token if one does not exist for this user and listing, and returns `{ "claim": { "hostname", "recordName", "recordValue" } }`.
+- `403` if the signed-in user does not own the listing.
+- `400` if the listing is a seed (`Seed listings are managed by staff.`) or the body is invalid.
+- `409` if another listing already uses the same website (case-insensitive). The listing's own current website is allowed.
+- On success, updates `name`, `website`, `version`, `era`, `rates`, `description`, `tags`, `cover` and `updated_at`, and returns the public server object.
 
-### `POST /api/owner/servers/:id/verify`
-
-Checks the DNS TXT record for the listing's claim.
-
-- Rate limit: 20 / 10 min / account.
-- `404` if the listing does not exist.
-- `403` if another owner owns the listing.
-- `400` if no claim exists, or if the TXT record is missing or wrong. The error includes the expected record name and value.
-- The check queries `_maplestack.<hostname>` for `maplestack-verify=<token>` with a 5-second timeout.
-- On success, re-checks ownership inside a transaction. If the listing was taken during the DNS lookup, returns `409`; if deleted, returns `404`. Otherwise sets `owner_user_id`, sets `verified = 1`, deletes all claims for the server, and returns `{ "verified": true, "serverId": "<id>" }`.
-
-### `GET /api/owner/servers/:id/analytics?days=7|30|90`
+### `GET /api/account/servers/:id/analytics?days=7|30|90`
 
 - `days` must be `7`, `30` or `90`; otherwise `400`.
 - `404` if the listing does not exist.
 - `403` if the signed-in user does not own the listing.
-- `403` with `code: "verification_required"` if the listing is not verified.
+- Ownership is the only gate. Hidden listings still return analytics to their owner.
 - Days use UTC and missing days are filled with zeros. The series is oldest to newest.
 
 Success `200`:
@@ -335,12 +306,32 @@ Success `200`:
 - `votes` count accepted votes.
 - `clickRate` is `clicks / views`, or `0` when `views` is `0`.
 
-### `DELETE /api/owner/servers/:id`
+### `DELETE /api/account/servers/:id`
 
 - `404` if the listing does not exist.
 - `403` if the signed-in user does not own the listing.
 - `400 { "error": "Seed listings cannot be deleted." }` for seed listings (`is_seed = 1`).
-- `200 { "ok": true }` on success. Foreign key cascades delete related votes, daily stats, view_seen rows and claims.
+- `200 { "ok": true }` on success. Foreign key cascades delete related votes, daily stats and view_seen rows.
+
+## Staff routes
+
+Staff routes require a valid session for a confirmed account whose email is in `ADMIN_EMAILS`. Missing, invalid or expired sessions return `401 { "error": "Sign in to continue." }`. Non-staff accounts and unconfirmed accounts return `403`.
+
+`ADMIN_EMAILS` is a comma-separated list. The server trims each entry, lowercases it, removes duplicates and validates each address at startup in development and production. An invalid entry stops startup with a clear error.
+
+### `PATCH /api/admin/servers/:id/visibility`
+
+Body: `{ "hidden": true }` or `{ "hidden": false }`.
+
+- `404` if the listing does not exist.
+- `400` if `hidden` is missing or not a boolean.
+- `200`: sets or clears `hidden_at` and `updated_at` and returns the updated account server object, including `hidden`. Staff can hide or restore any listing, including seeds.
+
+### `DELETE /api/admin/servers/:id`
+
+- `404` if the listing does not exist.
+- `400 { "error": "Seed listings cannot be deleted. Hide them instead." }` for seed listings (`is_seed = 1`). Seed listings can be hidden but not deleted.
+- `200 { "ok": true }` for owner-added listings. Foreign key cascades delete related votes, daily stats and view_seen rows.
 
 ## Production static hosting
 

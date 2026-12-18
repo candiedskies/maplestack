@@ -155,11 +155,14 @@ export interface AuthUser {
   createdAt: string;
 }
 
-export type OwnerServer = PublicServer;
+export interface AccountServer extends PublicServer {
+  hidden: boolean;
+}
 
-export interface OwnerState {
+export interface AccountState {
   user: AuthUser;
-  owned: OwnerServer[];
+  servers: AccountServer[];
+  isAdmin: boolean;
 }
 
 export interface AnalyticsDay {

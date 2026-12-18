@@ -9,6 +9,8 @@ All notable changes to MapleStack are recorded here. The project version is `0.1
 - **Production plan:** `docs/PRODUCTION_PLAN.md` records the approved Account redesign, no-DNS listing model, task order and servers table migration.
 - **CI and runtime guard:** `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` declares Node `>=24` in `engines`.
 - **Baseline history:** `7d45519` records the application and docs before Phase 1 changes.
+- **Phase 1 Task 2 — no-DNS listing model:** removed `server/verify.ts`, claim and verify routes, the pending-listing cap, the analytics verification gate, DNS/Verified UI and the `verified` column. The startup migration rebuilds old `servers` tables with `hidden_at`, drops `claims`, keeps rows and owner links, and checks foreign keys. Confirmed accounts publish listings immediately.
+- **Phase 1 Task 3 — listing management and staff moderation:** added `ADMIN_EMAILS` parsing and validation plus `isAdminEmail` and `requireAdmin`; owner edit at `PATCH /api/account/servers/:id`; staff hide/restore at `PATCH /api/admin/servers/:id/visibility` and delete at `DELETE /api/admin/servers/:id`; account API rename to `/api/account/*` with state `{ user, servers, isAdmin }` and `hidden` on owned servers. Hidden listings are filtered from the toplist (`votedAt` included), view tracking, votes and `/api/go/:id`. Tags now keep the first 4 after trim and case-insensitive dedupe without rejecting extras. Updated the old `/owners` API client and state field names; added tests for owner edit, duplicate edit, non-owner `403`, staff moderation, hidden filtering, seed delete `400` and `ADMIN_EMAILS` validation. Docs updated.
 
 ## [0.1.0] - 2026-12-18
 
@@ -40,6 +42,8 @@ All notable changes to MapleStack are recorded here. The project version is `0.1
 - **Auth and dashboard states:** added/confirmed email-pending screen, resend handling, invalid/expired link states, analytics loading/error states with retry, stale analytics response guard, and error banners for failed actions. Earlier browser checks confirmed error, loading and voted-cooldown behavior.
 
 ### Verified
+
+Phase 1 Task 3 checks on 2026-12-18: `npm test` passed (11 tests, 0 failures), `npm run typecheck` passed and `npm run build` passed. Earlier CSP/browser checks below remain historical records.
 
 On 2026-12-18, from the project root on Node `v24.22.1`:
 

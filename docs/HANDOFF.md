@@ -10,17 +10,17 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Runtime verified | Node `v24.22.1`, npm `11.19.1` |
 | Typecheck | Passed (`npm run typecheck`) |
 | Production build | Passed (`npm run build`) |
-| API tests | Passed (`npm test`): 8 tests, 0 failures |
+| API tests | Passed (`npm test`): 11 tests, 0 failures |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Task 1 adds CI and the Node engine rule in the next commit. Earlier commits: `10a3e4c Import cloud project files`, `9750b53 Initial cloud project`. No push or deploy was made. |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–3 are complete and committed on this branch; check `git log --oneline` for the Task 3 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
 | CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
-| Local database | `data/maplestack.db` (gitignored): 9 seed servers, 9 `daily_stats` rows, 27 `view_seen` rows from smoke checks; 0 users, sessions, auth tokens, claims, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` exist and are current for Phase 1 Task 1. |
+| Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 1 Task 3. |
 
 ## What was verified in code review
 
 - Read all server files, all frontend source files, styles, configs, data files and tests.
-- Ran the typecheck, production build and all 8 API tests successfully.
+- Ran the typecheck, production build and all API tests successfully (11 tests after Task 3).
 - Checked counts: 32 projects, 16 resources, 5 launch steps, 9 starter servers.
 - Checked database state after tests: tests use temporary directories and did not touch the local database.
 - Checked the documented env vars against `server/config.ts`. Production requires `APP_SECRET` (>= 32 chars), HTTPS `APP_BASE_URL`, `RESEND_API_KEY`, and `EMAIL_FROM`.
@@ -30,7 +30,7 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 
 - **Change:** `server/app.ts` now sets `connectSrc: ["'self'", 'https://api.github.com']`. This lets the Projects page `syncGitHub()` fetch GitHub repository stats in production without opening `connect-src` to other origins.
 - **Review follow-up:** Audited browser network calls under `src/`. The only cross-origin `fetch` is `https://api.github.com/repos/<repo>` in `ProjectsPage.tsx`. Every other request is same-origin `/api/*` or a local asset. Links to other sites are anchors and not limited by `connect-src`. Adding one exact origin is the smallest fix; a server proxy would add a route, timeout and caching logic, and would need a GitHub token to avoid a shared 60-requests-per-hour limit. The current browser-side sync sends no credentials and keeps saved stats if GitHub returns an error or rate limit.
-- **Build and tests:** `npm run build` passed (client and server typecheck plus Vite build). `npm test` passed: 8 tests, 0 failures. The existing production API test now asserts that `connect-src` allows `'self'` and `https://api.github.com`.
+- **Build and tests (at the time of the CSP fix):** `npm run build` passed (client and server typecheck plus Vite build). `npm test` passed: 8 tests, 0 failures then; the suite has 11 tests after Task 3. The existing production API test now asserts that `connect-src` allows `'self'` and `https://api.github.com`.
 - **Header check:** Started `npm start` with production env values (`NODE_ENV=production`, temporary `DATABASE_PATH`, placeholder `RESEND_API_KEY`, valid `APP_BASE_URL` and `EMAIL_FROM`). `GET /api/health` returned `{"ok":true}`. `HEAD /` returned `content-security-policy: default-src 'self'; base-uri 'self'; connect-src 'self' https://api.github.com; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'` and the production HSTS header.
 - **Browser smoke check:** Loaded the hashed production bundle under `/assets/` under `npm start`. Clicked **Sync GitHub** with an empty local repo cache. The page reported `Synced all 32 repos with GitHub.`, saved `32` repos in `maplestack.repoStats.v1`, made 32 `https://api.github.com/repos/...` requests that all returned `200`, and logged no console errors.
 - **Preview proxy caveat:** The signed-in preview ticket proxy replaces the CSP header with `frame-ancestors *` when it serves HTML in the browser, so browser-side CSP blocking could not be observed through that proxy. The production CSP header was checked directly from the Node server with `curl`, and the production bundle's GitHub requests were exercised in the browser. A real deployment behind no preview proxy should still get a quick click check on **Sync GitHub**.
@@ -103,6 +103,7 @@ The server does not load `.env` files automatically. Export variables or set the
    - `APP_BASE_URL` — public `https://` origin, no path, query or hash.
    - `RESEND_API_KEY` — key for a verified Resend domain.
    - `EMAIL_FROM` — sender on that verified domain.
+   - `ADMIN_EMAILS` — optional comma-separated staff email allowlist for staff moderation routes. Invalid entries fail startup in development and production.
    - `DATABASE_PATH` — path on a persistent disk.
    - `TRUST_PROXY=1` — when an HTTPS reverse proxy is in front.
    - `APP_ORIGINS` — comma-separated extra browser origins allowed for state-changing API calls if a proxy rewrites `Host`.
@@ -124,11 +125,12 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [ ] A second vote or vote click during cooldown shows the cooldown message and does not increment.
 - [ ] Visit link goes to `/api/go/:id` and redirects with `302` to the server website.
 - [ ] Register with an email you control. In development, copy the confirmation link from the API log; in production, confirm the email arrives through Resend.
-- [ ] Confirm the link, sign in, add a listing, and see the DNS TXT host and value.
-- [ ] Add the TXT record at `_maplestack.<hostname>` and click verification. Confirm the badge appears on `/toplist`.
+- [ ] Confirm the link, sign in and add a listing. The listing is live on `/toplist` at once; no DNS record or Verified badge exists.
 - [ ] Open analytics: 7/30/90-day ranges switch, loading/error/retry states work, table is in UTC.
-- [ ] Claim an unowned seed or a claimed listing only with a matching TXT record. Other owners must get access errors.
-- [ ] Delete a custom listing after confirmation. Seed listings must not be deletable.
+- [ ] With a second account, confirm another account cannot edit, delete or read analytics for the first account's listing (`403`).
+- [ ] Edit the custom listing through `PATCH /api/account/servers/:id` and confirm the changes appear on `/toplist`. Duplicate website edits return `409` and seed edits return `400`.
+- [ ] Delete a custom listing after confirmation. Seed listings must not be deletable (`400`).
+- [ ] With `ADMIN_EMAILS` set, use a confirmed staff account to hide and restore a listing and delete a custom listing. Confirm a hidden listing is absent from `/toplist`, view tracking, voting and `/api/go/:id`, and that a normal account gets `403` on `/api/admin/*`.
 - [ ] Sign out. Confirm `/owners` returns to sign in and protected API calls return `401`.
 - [ ] Click **Sync GitHub** on `/` and confirm it reports all 32 repos synced with no CSP errors in the console.
 - [ ] On mobile widths (320–390 px), check toasts, modal layout and table overflow.
@@ -142,37 +144,31 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - `deliverEmail()` in `server/app.ts` catches and logs errors. Registration returns `201` and resend/forgot routes return generic `202` even when delivery fails, so check the API log for `[api] Could not send ... email`.
 - **Next step:** configure a real key and verified sender, register an account, confirm the email arrives, click the link, and test password reset.
 
-### 2. Real DNS TXT success is unverified
-
-- Tests inject a fake TXT resolver. An earlier check confirmed the failure path against a real NXDOMAIN, but no live TXT success was tested.
-- **Next step:** create a TXT record at `_maplestack.<hostname>` with the displayed `maplestack-verify=<token>` value, wait for DNS propagation, and click **Check verification**. Confirm `5s` timeout behavior on slow DNS too.
-
-### 3. State-changing requests through a rewriting proxy
+### 2. State-changing requests through a rewriting proxy
 
 - `POST`/`PUT`/`PATCH`/`DELETE` require an `Origin` header matching `Host` (HTTPS in production) or an origin listed in `APP_ORIGINS`.
 - Through a tunnel or preview proxy that rewrites `Host`, set `APP_ORIGINS` to the public origin. Real auth/vote POSTs from a preview origin were not verified without that setting.
 
-### 4. Missing test and tooling coverage
+### 3. Missing test and tooling coverage
 
 - No frontend unit tests, E2E tests, lint or format scripts.
 - Only `server/api.test.ts` exists. It covers the main API flows, rate limits, ownership boundaries, token expiry/reuse, and production config/cookie/origin checks.
 - `npm run preview` serves `dist` without the API. Use `npm start` for a full production check.
 
-### 5. In-memory rate limits
+### 4. In-memory rate limits
 
 - All limits live in `Map` buckets in `server/security.ts`. They reset on restart and are not shared between processes.
 - A multi-instance deployment needs a shared store (for example Redis) or single-instance routing. Vote/cooldown and IP-limit checks backed by SQLite are separate from these in-memory limits.
 
-### 6. Seed changes need a migration
+### 5. Seed changes need a migration
 
 - `openDatabase()` seeds starter servers with `INSERT OR IGNORE`.
 - Editing `src/data/servers.ts` does not update existing rows in an existing database. Use a fresh database for seed changes or add an explicit migration/update step.
 
-### 7. Smaller cleanup candidates (not required)
+### 6. Smaller cleanup candidates (not required)
 
 - `package.json` still lists `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/dm-sans`, but `src/main.tsx` imports only Fredoka, Nunito, Pixelify Sans and JetBrains Mono.
-- No `engines` field; Node 24+ is required in practice.
-- No listing edit route or UI yet.
+- Listing edit and staff moderation APIs exist, but their UI arrives with the Account page (Task 5) and submissions work (Task 7). The old `/owners` UI uses the renamed `/api/account/*` routes.
 - `.env` loading is manual. If adding `--env-file` or dotenv support, keep production fail-fast validation and do not commit secrets.
 
 ## Where to look next
