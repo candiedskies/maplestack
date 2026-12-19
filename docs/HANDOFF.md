@@ -2,7 +2,7 @@
 
 Use this guide to export MapleStack or hand it to another coding agent. It records what was verified, what is still open, and what to copy.
 
-## Status snapshot (2026-12-18)
+## Status snapshot (2026-12-19)
 
 | Item | State |
 | --- | --- |
@@ -22,6 +22,7 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 
 - Read all server files, all frontend source files, styles, configs, data files and tests.
 - Ran the typecheck, production build and all API tests successfully (12 tests after Task 5).
+- Task 5 review restored the Account page load-error retry state through `AccountContext.error`, separated auth API errors from account-state reload errors, checked confirmation once per token, and fixed hidden-listing edit copy.
 - Checked counts: 32 projects, 16 resources, 5 launch steps, 9 starter servers.
 - Checked database state after tests: tests use temporary directories and did not touch the local database.
 - Checked the documented env vars against `server/config.ts`. Production requires `APP_SECRET` (>= 32 chars), HTTPS `APP_BASE_URL`, `RESEND_API_KEY`, and `EMAIL_FROM`.
@@ -45,7 +46,7 @@ These were measured in a browser before this docs pass and remain valid for the 
 - **Toast widths:** at 320 px viewport, toast is 277 px wide with 14 px margins and no horizontal overflow; at 390 px, 347 px wide with 14 px margins; at 520 px, 477 px; at 720 px and 1440 px, 560 px centered.
 - **Busy vote button:** while a mocked vote request is pending, the busy vote button has `opacity: 0.62`, `cursor: not-allowed`, `transform: none`; voted buttons keep `opacity: 1`, `cursor: default`.
 - **CSS cleanup neutrality:** re-injecting removed declarations and owner media rules matched the cleaned styles across pages, widths and themes, except known order artifacts for equal-specificity `.server-tag`/`.rank-1 .server-tag` and the `.btn-ghost` regression that was restored.
-- **Auth/owner states:** earlier checks covered email confirmation/password reset flows, dashboard error/loading/analytics states, and voted cooldown banners.
+- **Auth and account states:** earlier checks covered email confirmation/password reset flows, dashboard error/loading/analytics states, and voted cooldown banners. Task 5 review restored the account load-error retry panel.
 
 ## Export checklist
 
@@ -128,9 +129,10 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [ ] Register with an email you control. In development, copy the confirmation link from the API log; in production, confirm the email arrives through Resend. The link uses `/account/confirm?token=...`.
 - [ ] Open `/owners/confirm?token=bad` and confirm it redirects to `/account/confirm?token=bad` and keeps the token. Confirm an email, sign in and note the header CTA says “My account”. Add a listing from `/account`; the listing is live on `/toplist` at once; no DNS record or Verified badge exists.
 - [ ] Open analytics: 7/30/90-day ranges switch, loading/error/retry states work, table is in UTC.
+- [ ] Make `/api/account/state` fail: `/account` shows “Could not load your account.” with a working **Try again** button.
 - [ ] With a second account, confirm another account cannot edit, delete or read analytics for the first account's listing (`403`).
 - [ ] Edit the custom listing with **Edit listing** on `/account` and confirm the changes appear on `/toplist`. Duplicate website edits return `409` and seed edits return `400`.
-- [ ] Delete a custom listing after confirmation with **Remove listing**. Seed listings must not be deletable (`400`). A hidden listing shows **Hidden by staff** on `/account`.
+- [ ] Delete a custom listing after confirmation with **Remove listing**. Seed listings must not be deletable (`400`). A hidden listing shows **Hidden by staff** on `/account`, and its edit modal says the listing stays hidden.
 - [ ] With `ADMIN_EMAILS` set, use a confirmed staff account to hide and restore a listing and delete a custom listing. Confirm a hidden listing is absent from `/toplist`, view tracking, voting and `/api/go/:id`, and that a normal account gets `403` on `/api/admin/*`.
 - [ ] While signed in, add and remove saved items through `/api/account/saved/...` and mark/clear launch steps through `/api/account/progress/...`. Confirm `/api/account/state` reflects saved, progress and submissions, `POST /api/account/merge` ignores unknown values, and unknown direct writes return `400`.
 - [ ] Sign out. Confirm `/account` returns to sign in, the header CTA says “Sign in”, old `/owners` URLs redirect to `/account`, and protected API calls return `401`.
@@ -149,7 +151,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 2. State-changing requests through a rewriting proxy
 
 - `POST`/`PUT`/`PATCH`/`DELETE` require an `Origin` header matching `Host` (HTTPS in production) or an origin listed in `APP_ORIGINS`.
-- Through a tunnel or preview proxy that rewrites `Host`, set `APP_ORIGINS` to the public origin. Real auth/vote POSTs from a preview origin were not verified without that setting.
+- Through a tunnel or preview proxy that rewrites `Host`, set `APP_ORIGINS` to the public origin. Task 5 browser auth and listing checks passed with the preview origin in `APP_ORIGINS`; preview-origin voting is still unverified.
 
 ### 3. Missing test and tooling coverage
 

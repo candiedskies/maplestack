@@ -2,7 +2,7 @@
 
 Working guide for coding agents who take over MapleStack. Read this file, [README.md](README.md), [docs/HANDOFF.md](docs/HANDOFF.md), [docs/API.md](docs/API.md) and [docs/PRODUCTION_PLAN.md](docs/PRODUCTION_PLAN.md) before you change code.
 
-## Verified baseline (2026-12-18)
+## Verified baseline (2026-12-19)
 
 These commands passed on Node `v24.22.1` / npm `11.19.1` from the project root:
 
@@ -57,12 +57,12 @@ State at handoff:
 ### Frontend (`src/`)
 
 - `App.tsx` — wraps the routes in `AccountProvider`; routes: `/`, `/resources`, `/toplist`, `/account`, `/account/confirm`, `/account/reset`; `/owners` and `/owners/*` redirect to the matching `/account*` path and keep the query string and hash; unknown paths redirect to `/`.
-- `context/AccountContext.tsx` — shared account state and guest saved/progress storage. Loads `/api/account/state`; `401` means guest, not an error. Exposes `user`, `servers`, `saved`, `progress`, `submissions`, `isAdmin`, `loading`, `refresh`, `saveItem`, `removeItem`, `setStep`, `clearStep` and `applyLocal`. Guest keys are `maplestack.saved.v1` (`{ projects, resources }`) and `maplestack.launchPath.v1` (string array). `applyLocal` merges guest values through `/api/account/merge` and clears guest keys only after success.
+- `context/AccountContext.tsx` — shared account state and guest saved/progress storage. Loads `/api/account/state`; `401` means guest, not an error. Exposes `user`, `servers`, `saved`, `progress`, `submissions`, `isAdmin`, `loading`, `error`, `refresh`, `saveItem`, `removeItem`, `setStep`, `clearStep` and `applyLocal`. `error` keeps a failed account load or refresh visible for the Account page retry panel; `401` stays a guest state, not an error. Guest keys are `maplestack.saved.v1` (`{ projects, resources }`) and `maplestack.launchPath.v1` (string array). `applyLocal` merges guest values through `/api/account/merge` and clears guest keys only after success.
 - `components/Layout.tsx` — header, navigation, theme toggle, footer; scrolls to top on path change. Nav and footer say “Account”; the header CTA shows “Sign in” for guests and “My account” for signed-in users from `useAccount()`.
 - `pages/ProjectsPage.tsx` — local project list (`src/data/projects.ts` + `repoStats.json`), filters/sort/search, 12-card pages, client-side GitHub sync cached in local storage, project modal.
 - `pages/ResourcesPage.tsx` — resources and launch path from `src/data/resources.ts`; launch progress saved in local storage until Task 6 connects the UI to `AccountContext`.
 - `pages/TopListPage.tsx` — fetches `/api/toplist`, tracks views once, renders podium when no controls are active, ranks list rows, handles voting, cooldown timers and toasts.
-- `pages/AccountPage.tsx` — all account auth screens (loading, sign in, register, forgot password, check email, confirmation, reset) and My servers dashboard (owned listings from `AccountContext`, hidden status, edit/add via `SubmitServerModal`, analytics panel, delete confirmation, toast). Sign-in, confirmation and reset refresh account state and call `applyLocal()` to merge guest saved data/progress. Claim and DNS verification UI were removed in Task 2.
+- `pages/AccountPage.tsx` — all account auth screens (loading, load-error retry, sign in, register, forgot password, check email, confirmation, reset) and My servers dashboard (owned listings from `AccountContext`, hidden status, edit/add via `SubmitServerModal`, analytics panel, delete confirmation, toast). Sign-in, confirmation and reset refresh account state and call `applyLocal()` to merge guest saved data/progress. Claim and DNS verification UI were removed in Task 2.
 - `components/SubmitServerModal.tsx` — client-side validation of listing fields and confirmation checkbox; keeps the first 4 tags without rejecting extra tags; supports add and edit mode (`editingServer`) and calls `onSubmit` from `AccountPage`.
 - `components/VoteButton.tsx` — voted/cooling state with `aria-disabled="true"`, and busy state (`Voting…`).
 - `components/Modal.tsx` — portal to `document.body`, focus on open, `Escape` close, Tab focus trap, body scroll lock, focus restore.
@@ -141,7 +141,7 @@ Tables in `server/db.ts`: `users`, `sessions`, `auth_tokens`, `servers`, `votes`
 ## Known issues and next steps
 
 1. **Live Resend delivery is unverified.** No `RESEND_API_KEY` or verified sender was available. Tests use a fake mailer; development prints emails to the API log. Verify a real confirmation and reset email with a Resend key and verified domain.
-2. **Proxy-origin auth/vote POSTs are unverified.** When a proxy or tunnel rewrites the `Host` header, set `APP_ORIGINS` to the public origin. Do not assume state-changing calls work through a new proxy host without that variable.
+2. **Proxy-origin auth/vote POSTs need `APP_ORIGINS`.** When a proxy or tunnel rewrites the `Host` header, set `APP_ORIGINS` to the public origin. Do not assume state-changing calls work through a new proxy host without that variable. Task 5 browser auth and listing checks passed with the preview origin in `APP_ORIGINS`; preview-origin voting is still unverified.
 3. **No frontend tests, E2E tests, lint or format script.** Only API tests exist. If you touch complex UI state, consider adding a focused test or document manual checks.
 4. **Rate limits are per process and in memory.** A multi-replica deployment needs a shared store or sticky routing.
 5. **`.env` files are not loaded automatically.** Use host environment settings or export values before starting. If you add `.env` loading, do not change production fail-fast behavior silently.

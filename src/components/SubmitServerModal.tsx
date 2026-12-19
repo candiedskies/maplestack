@@ -32,7 +32,10 @@ const EMPTY_FORM: FormState = {
 
 const ERA_ORDER: ServerEra[] = ['classic', 'postbb', 'modern'];
 
-function validateForm(form: FormState): {
+function validateForm(
+  form: FormState,
+  requireConfirm: boolean,
+): {
   errors: FormErrors;
   draft: ServerDraft;
 } {
@@ -77,7 +80,7 @@ function validateForm(form: FormState): {
     if (tags.length === 4) break;
   }
 
-  if (!form.confirm) {
+  if (requireConfirm && !form.confirm) {
     errors.confirm = 'Please confirm you can list this server.';
   }
 
@@ -109,6 +112,7 @@ export function SubmitServerModal({
   editingServer = null,
 }: SubmitServerModalProps) {
   const editing = editingServer !== null;
+  const editingHidden = Boolean(editingServer?.hidden);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
@@ -150,7 +154,7 @@ export function SubmitServerModal({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
-    const result = validateForm(form);
+    const result = validateForm(form, !editing);
     const errorKeys = Object.keys(result.errors) as (keyof FormState)[];
 
     if (errorKeys.length > 0) {
@@ -209,7 +213,9 @@ export function SubmitServerModal({
         </h2>
         <p>
           {editing
-            ? 'Update this listing. Changes appear on the public top list at once.'
+            ? editingHidden
+              ? 'Update this hidden listing. Changes are saved at once, but it stays hidden until staff restores it.'
+              : 'Update this listing. Changes appear on the public top list at once.'
             : 'Add a world to the top list. New listings go live at once and appear on the public list.'}
         </p>
       </header>
@@ -457,7 +463,9 @@ export function SubmitServerModal({
 
         <p className="form-footnote">
           {editing
-            ? 'Changes appear on the public top list at once.'
+            ? editingHidden
+              ? 'This listing stays hidden until staff restores it.'
+              : 'Changes appear on the public top list at once.'
             : 'New listings go live at once. No game files or client downloads are accepted here.'}
         </p>
       </form>

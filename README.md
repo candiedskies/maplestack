@@ -161,7 +161,7 @@ Important production notes:
 - **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`.
 - **Resources:** 16 resources and 5 launch steps in `src/data/resources.ts`.
 - **Top list:** 9 starter servers in `src/data/servers.ts`. `openDatabase()` inserts them with `INSERT OR IGNORE`, so they appear in a fresh database. Changes to seed definitions do not update rows that already exist. Staff can hide any listing; hidden listings are left out of the public top list, view tracking, redirects and votes.
-- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add/remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` feeds the Account page and header CTA; the saved/progress UI arrives in Task 6.
+- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add/remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` feeds the Account page and header CTA, including a load-error retry state; the saved/progress UI arrives in Task 6.
 - **Browser local storage keys:** `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`, `maplestack.saved.v1`.
 - **Theme boot:** `public/theme.js` sets the theme before React loads. `src/lib/theme.ts` uses the same storage key and colors.
 
@@ -186,7 +186,7 @@ The suite uses temporary databases and a fake mailer. It does not touch `data/ma
 
 GitHub Actions runs the same checks on pushes and pull requests: `npm ci`, `npm run typecheck`, `npm run build`, `npm test` and `npm audit --omit=dev`.
 
-Last verified on 2026-12-18:
+Last verified on 2026-12-19:
 
 - `npm run typecheck` passed.
 - `npm run build` passed.

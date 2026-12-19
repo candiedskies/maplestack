@@ -35,6 +35,7 @@ export interface AccountContextValue {
   submissions: AccountSubmission[];
   isAdmin: boolean;
   loading: boolean;
+  error: string | null;
   refresh: () => Promise<void>;
   saveItem: (kind: SavedKind, id: string) => Promise<void>;
   removeItem: (kind: SavedKind, id: string) => Promise<void>;
@@ -98,6 +99,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [submissions, setSubmissions] = useState<AccountSubmission[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const applyAccountState = useCallback((state: AccountState) => {
     setUser(state.user);
@@ -106,6 +108,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setProgress(state.progress);
     setSubmissions(state.submissions);
     setIsAdmin(state.isAdmin);
+    setError(null);
   }, []);
 
   const resetToGuest = useCallback(() => {
@@ -115,6 +118,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setProgress(readGuestProgress());
     setSubmissions([]);
     setIsAdmin(false);
+    setError(null);
   }, []);
 
   useEffect(() => {
@@ -127,11 +131,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       .then((state) => {
         if (active) applyAccountState(state);
       })
-      .catch((error: unknown) => {
+      .catch((err: unknown) => {
         if (!active) return;
-        if (error instanceof ApiError && error.status === 401) {
+        if (err instanceof ApiError && err.status === 401) {
           resetToGuest();
+          return;
         }
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : 'Could not load your account. Try again.',
+        );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -146,12 +156,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     try {
       const state = await api.getAccountState();
       applyAccountState(state);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
         resetToGuest();
         return;
       }
-      throw error;
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not load your account. Try again.',
+      );
+      throw err;
     }
   }, [applyAccountState, resetToGuest]);
 
@@ -258,6 +273,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     submissions,
     isAdmin,
     loading,
+    error,
     refresh,
     saveItem,
     removeItem,

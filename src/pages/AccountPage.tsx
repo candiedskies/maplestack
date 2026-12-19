@@ -212,7 +212,8 @@ function AnalyticsPanel({
 export function AccountPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, servers, loading, refresh, applyLocal } = useAccount();
+  const { user, servers, loading, error: accountError, refresh, applyLocal } =
+    useAccount();
   const isConfirmRoute = location.pathname === '/account/confirm';
   const isResetRoute = location.pathname === '/account/reset';
   const linkToken =
@@ -236,7 +237,7 @@ export function AccountPage() {
     'working',
   );
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const confirmAttempted = useRef(false);
+  const confirmAttempted = useRef<string | null>(null);
   const [resetPasswordValue, setResetPasswordValue] = useState('');
   const [resetConfirmValue, setResetConfirmValue] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
@@ -248,6 +249,7 @@ export function AccountPage() {
     null,
   );
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [accountRetryBusy, setAccountRetryBusy] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [analyticsId, setAnalyticsId] = useState<string | null>(null);
@@ -271,11 +273,11 @@ export function AccountPage() {
   useEffect(() => {
     if (!isConfirmRoute) {
       // Reset so browser Back or a later link is not stuck in a loading state.
-      confirmAttempted.current = false;
+      confirmAttempted.current = null;
       return;
     }
-    if (confirmAttempted.current) return;
-    confirmAttempted.current = true;
+    if (confirmAttempted.current === linkToken) return;
+    confirmAttempted.current = linkToken;
     setConfirmState('working');
     setConfirmError(null);
     if (!linkToken) {
@@ -286,10 +288,6 @@ export function AccountPage() {
     void (async () => {
       try {
         await api.confirmEmail(linkToken);
-        await refresh();
-        await applyLocal().catch(() => undefined);
-        showToast('Email confirmed. You are signed in.');
-        navigate('/account', { replace: true });
       } catch (err) {
         setConfirmState('error');
         setConfirmError(
@@ -297,7 +295,12 @@ export function AccountPage() {
             ? err.message
             : 'Could not confirm your email. Try again.',
         );
+        return;
       }
+      await refresh().catch(() => undefined);
+      await applyLocal().catch(() => undefined);
+      showToast('Email confirmed. You are signed in.');
+      navigate('/account', { replace: true });
     })();
   }, [isConfirmRoute, linkToken, navigate, showToast, refresh, applyLocal]);
 
@@ -399,7 +402,18 @@ export function AccountPage() {
     setAuthNotice(null);
     try {
       if (authMode === 'register') {
-        await api.register(cleanEmail, password);
+        try {
+          await api.register(cleanEmail, password);
+        } catch (err) {
+          setAuthError({
+            text:
+              err instanceof ApiError
+                ? err.message
+                : 'Could not create your account. Try again.',
+            field: null,
+          });
+          return;
+        }
         setPassword('');
         setAuthMode('login');
         setResendNotice(null);
@@ -411,26 +425,29 @@ export function AccountPage() {
         showToast('Account created. Check your email to confirm it.');
         return;
       }
-      await api.login(cleanEmail, password);
-      setPassword('');
-      await refresh();
-      await applyLocal().catch(() => undefined);
-      showToast('Signed in.');
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'email_unconfirmed') {
-        setPassword('');
-        setResendNotice(null);
-        setResendError(null);
-        setAwaitingEmail({ email: cleanEmail, message: err.message });
+      try {
+        await api.login(cleanEmail, password);
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'email_unconfirmed') {
+          setPassword('');
+          setResendNotice(null);
+          setResendError(null);
+          setAwaitingEmail({ email: cleanEmail, message: err.message });
+          return;
+        }
+        setAuthError({
+          text:
+            err instanceof ApiError
+              ? err.message
+              : 'Could not sign you in. Try again.',
+          field: null,
+        });
         return;
       }
-      setAuthError({
-        text:
-          err instanceof ApiError
-            ? err.message
-            : 'Could not sign you in. Try again.',
-        field: null,
-      });
+      setPassword('');
+      await refresh().catch(() => undefined);
+      await applyLocal().catch(() => undefined);
+      showToast('Signed in.');
     } finally {
       setAuthBusy(false);
     }
@@ -490,21 +507,24 @@ export function AccountPage() {
     setResetBusy(true);
     setResetError(null);
     try {
-      await api.resetPassword(linkToken, resetPasswordValue);
+      try {
+        await api.resetPassword(linkToken, resetPasswordValue);
+      } catch (err) {
+        setResetError({
+          text:
+            err instanceof ApiError
+              ? err.message
+              : 'Could not reset your password. Try again.',
+          field: null,
+        });
+        return;
+      }
       setResetPasswordValue('');
       setResetConfirmValue('');
-      await refresh();
+      await refresh().catch(() => undefined);
       await applyLocal().catch(() => undefined);
       showToast('Password updated. You are signed in.');
       navigate('/account', { replace: true });
-    } catch (err) {
-      setResetError({
-        text:
-          err instanceof ApiError
-            ? err.message
-            : 'Could not reset your password. Try again.',
-        field: null,
-      });
     } finally {
       setResetBusy(false);
     }
@@ -514,8 +534,17 @@ export function AccountPage() {
     if (busyAction) return;
     setBusyAction('logout');
     try {
-      await api.logout();
-      await refresh();
+      try {
+        await api.logout();
+      } catch (err) {
+        showToast(
+          err instanceof ApiError
+            ? err.message
+            : 'Could not sign out. Try again.',
+        );
+        return;
+      }
+      await refresh().catch(() => undefined);
       closeAnalytics();
       setSubmitOpen(false);
       setEditingServer(null);
@@ -529,12 +558,20 @@ export function AccountPage() {
       setResendNotice(null);
       setResendError(null);
       showToast('Signed out.');
-    } catch (err) {
-      showToast(
-        err instanceof ApiError ? err.message : 'Could not sign out. Try again.',
-      );
     } finally {
       setBusyAction(null);
+    }
+  }
+
+  async function retryAccountLoad() {
+    if (accountRetryBusy) return;
+    setAccountRetryBusy(true);
+    try {
+      await refresh();
+    } catch {
+      // AccountContext keeps the error text for the retry panel.
+    } finally {
+      setAccountRetryBusy(false);
     }
   }
 
@@ -811,6 +848,23 @@ export function AccountPage() {
             <div className="table-state" role="status">
               <Loader2 size={20} className="spin" aria-hidden="true" />
               <p>Checking your account…</p>
+            </div>
+          ) : accountError ? (
+            <div className="table-state table-state-error" role="alert">
+              <h3>Could not load your account.</h3>
+              <p>{accountError}</p>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void retryAccountLoad()}
+                aria-disabled={accountRetryBusy ? 'true' : undefined}
+                aria-busy={accountRetryBusy ? 'true' : undefined}
+              >
+                {accountRetryBusy ? (
+                  <Loader2 size={14} className="spin" aria-hidden="true" />
+                ) : null}
+                Try again
+              </button>
             </div>
           ) : !user ? (
             awaitingEmail ? (

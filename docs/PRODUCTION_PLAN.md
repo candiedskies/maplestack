@@ -102,7 +102,7 @@ Public route changes:
 ### Frontend routes and state
 
 - Routes: `/account`, `/account/confirm`, `/account/reset`; `/owners*` redirects to the matching `/account*` path and keeps `location.search`.
-- `AccountProvider` in `src/context/AccountContext.tsx` calls `/api/account/state` on load. A `401` means guest, not an error. It exposes `user`, `servers`, `saved`, `progress`, `submissions`, `isAdmin`, `loading`, `refresh`, `saveItem`, `removeItem`, `setStep`, `clearStep`, and `applyLocal`.
+- `AccountProvider` in `src/context/AccountContext.tsx` calls `/api/account/state` on load. A `401` means guest, not an error. It exposes `user`, `servers`, `saved`, `progress`, `submissions`, `isAdmin`, `loading`, `error`, `refresh`, `saveItem`, `removeItem`, `setStep`, `clearStep`, and `applyLocal`.
 - Guest saved items use localStorage key `maplestack.saved.v1` with shape `{ projects: string[], resources: string[] }`. Guest launch progress keeps `maplestack.launchPath.v1` as a string array. On sign-in, merge both into the account, then clear the guest keys only after a successful merge.
 - `Layout` nav: Projects, Resources, Top list, Account. Header CTA shows “Sign in” for guests and “My account” for signed-in users. Footer says “Account”.
 - `AccountPage` sections: My Stack, My servers, Submissions, Settings, and Moderation for staff. Signed-out users see the existing sign-in, register and forgot-password forms. Confirmation and reset routes keep the existing token handling.
