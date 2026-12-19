@@ -102,6 +102,10 @@
   box-shadow: 0 5px 0 rgba(93, 59, 30, 0.14);
 }
 
+.legal-section {
+  scroll-margin-top: 96px;
+}
+
 .legal-section + .legal-section {
   margin-top: 26px;
   padding-top: 24px;
@@ -110,7 +114,6 @@
 
 .legal-section h2 {
   margin: 0 0 10px;
-  scroll-margin-top: 96px;
   font-family: var(--font-display);
   font-size: clamp(1.25rem, 2vw, 1.55rem);
   font-weight: 600;

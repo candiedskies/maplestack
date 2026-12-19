@@ -255,6 +255,10 @@
   .section-heading {
     gap: 12px 30px;
   }
+
+  .legal-section {
+    scroll-margin-top: 16px;
+  }
 }
 
 @media (max-width: 760px) {
@@ -658,14 +662,20 @@
   .auth-tab,
   .range-btn,
   .legal-toc a,
+  .legal-contact a,
   .account-legal-note a,
   .bookmark-btn-labeled {
     min-height: 44px;
   }
 
-  .legal-toc a,
-  .account-legal-note a {
+  .legal-toc a {
     display: flex;
+    align-items: center;
+  }
+
+  .legal-contact a,
+  .account-legal-note a {
+    display: inline-flex;
     align-items: center;
   }
 

@@ -40,7 +40,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         heading: 'Account and email data',
         paragraphs: [
           'You need a confirmed email address to sign in. We store your email address, an Argon2 hash of your password (never the password itself), your confirmation status and the time the account was created.',
-          'Confirmation and password reset emails go through Resend. Each one-time link token is stored only as a hash. The email outbox keeps the recipient address and token until the message is sent or the link expires. In development, the mailer prints messages to the server log instead of sending them.',
+          `Confirmation and password reset emails go through Resend. Each one-time link token is stored only as a hash. The email outbox keeps the recipient address and token until the message is sent or the link expires.`,
         ],
       },
       {
@@ -85,7 +85,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         id: 'deletion',
         heading: 'Retention and account deletion',
         paragraphs: [
-          'You can delete your account in Account settings with your password. Deletion removes your email address, password hash, sessions, one-time tokens, saved items, launch progress, suggestions and server listings you added, with their votes and stats. Seed servers stay on the list. A staff note written by you on another person\'s suggestion can stay without your account link.',
+          `You can delete your account in Account settings with your password. Deletion removes your email address, password hash, sessions, one-time tokens, saved items, launch progress, suggestions and server listings you added, with their votes and stats. Seed servers stay on the list. Staff notes you write on other users' suggestions stay, but your link to them is removed.`,
           'The voter cookie is not linked to your account, so account deletion does not clear it. Clear cookies in your browser if you want to reset it.',
           'Database backups can keep deleted account data until they expire under the backup retention schedule. Backups contain email addresses and password hashes, so keep them private.',
           'You can clear local-storage keys at any time in your browser settings.',
@@ -95,7 +95,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         id: 'choices',
         heading: 'Your choices and contact',
         paragraphs: [
-          'You can view and change saved items, progress and listings in Account, and delete your account in Account settings. For other questions or requests about your data, email contact@maplestack.example. We reply to the address you write from.',
+          `You can view and change saved items, progress and listings in Account, and delete your account in Account settings. For other questions or requests about your data, email ${CONTACT_EMAIL}. We reply to the address you write from.`,
         ],
       },
       {
@@ -134,7 +134,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         heading: 'Accounts',
         paragraphs: [
           'You need a confirmed email address to sign in. Use an address you control and keep your password private.',
-          'You are responsible for activity under your account. Sign out on shared devices. Tell us at contact@maplestack.example if you think someone else can access your account.',
+          `You are responsible for activity under your account. Sign out on shared devices. Tell us at ${CONTACT_EMAIL} if you think someone else can access your account.`,
           'Do not create accounts to spam, manipulate votes or bypass limits.',
         ],
       },
@@ -160,14 +160,14 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         paragraphs: [
           'Signed-in users can suggest a project or resource. Submit only real, relevant, public items. Write an accurate summary and respect the project\'s or resource\'s license and terms.',
           'Do not submit spam, duplicates, items already in the catalog, broken or malicious links, or unlawful content. Each account can have at most 10 pending suggestions, and submissions are rate limited.',
-          'Staff review suggestions and can approve or reject them with a note. A staff note is visible to you. Approval means the entry may be added in the next site update. It is not a guarantee of inclusion or a promise of a review time.',
+          'Staff review suggestions and can approve or reject them with an optional note. Any staff note is visible to you. Approval means the entry may be added in the next site update. It is not a guarantee of inclusion or a promise of a review time.',
         ],
       },
       {
         id: 'votes-analytics',
         heading: 'Votes, views and analytics',
         paragraphs: [
-          'Votes are limited to one per visitor per server every 24 hours, with extra limits per network address and server. Views count unique visitors per server each UTC day. Automated or manipulated votes and views are not allowed.',
+          'Votes are limited to one per visitor per server every 24 hours. Extra hourly limits apply per network address, and daily limits apply per network address and server. Views count unique visitors per server each UTC day. Automated or manipulated votes and views are not allowed.',
           'Analytics on the Account page are estimates for owners. They can be affected by caching, privacy tools and bot traffic. They are not a guarantee of traffic or revenue.',
         ],
       },
@@ -177,7 +177,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         paragraphs: [
           'Staff can hide or restore any listing, delete owner-added listings, and approve or reject suggestions. Seed listings are staff-managed and cannot be claimed, edited or deleted by users.',
           'We can hide, remove or reject content that breaks these rules or the law, with or without notice. Serious or repeated abuse may lead to further action, including reports to hosting providers or authorities.',
-          'If your listing was hidden or removed and you believe it was a mistake, email contact@maplestack.example with the listing link and details.',
+          `If your listing was hidden or removed and you believe it was a mistake, email ${CONTACT_EMAIL} with the listing link and details.`,
         ],
       },
       {
@@ -200,7 +200,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         id: 'reports',
         heading: 'Copyright and abuse reports',
         paragraphs: [
-          'To report content that breaks these rules, infringes a copyright or another right, or puts users at risk, email contact@maplestack.example. Include the page URL, what is wrong and enough detail to help us find it. We may hide or remove content while we review a report.',
+          `To report content that breaks these rules, infringes a copyright or another right, or puts users at risk, email ${CONTACT_EMAIL}. Include the page URL, what is wrong and enough detail to help us find it. We may hide or remove content while we review a report.`,
         ],
       },
       {

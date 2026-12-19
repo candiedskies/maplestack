@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Mail, ShieldCheck } from 'lucide-react';
 import {
   CONTACT_EMAIL,
@@ -16,6 +17,18 @@ export function LegalPage({ kind }: LegalPageProps) {
   const otherKind: LegalDocumentKind = kind === 'privacy' ? 'terms' : 'privacy';
   const other = LEGAL_DOCUMENTS[otherKind];
   const contactHref = `mailto:${CONTACT_EMAIL}`;
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) return;
+    const id = hash.slice(1);
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(id)
+        ?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [hash, kind]);
 
   usePageMeta({
     title: `${doc.eyebrow} — MapleStack`,
