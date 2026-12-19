@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, rmdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { serve } from '@hono/node-server';
@@ -8,17 +8,21 @@ import type { Mailer } from '../server/email.ts';
 
 // Runs the real app with development cookies and headers, serves the built
 // frontend, and captures every email in a local file instead of calling Resend.
-const mailSinkPath =
-  process.env.E2E_MAIL_SINK ?? join(tmpdir(), 'maplestack-e2e', 'emails.jsonl');
-const e2eDir = dirname(mailSinkPath);
+const e2eDir = resolve(join(tmpdir(), 'maplestack-e2e'));
+const mailSinkPath = join(e2eDir, 'emails.jsonl');
+const requestedDatabasePath = resolve(
+  process.env.DATABASE_PATH?.trim() || 'data/maplestack.db',
+);
 
-const config = loadConfig();
-if (!config.databasePath.startsWith(e2eDir)) {
+// Check before loadConfig, which can write a development secret next to the
+// database, and require a direct child so cleanup cannot touch other files.
+if (dirname(requestedDatabasePath) !== e2eDir) {
   throw new Error(
-    'E2E DATABASE_PATH must be inside the temporary E2E directory.',
+    'E2E DATABASE_PATH must be directly inside the temporary E2E directory.',
   );
 }
 
+const config = loadConfig();
 mkdirSync(e2eDir, { recursive: true });
 rmSync(mailSinkPath, { force: true });
 for (const suffix of ['', '-wal', '-shm']) {
@@ -54,15 +58,7 @@ function cleanup(): void {
   } catch {
     // The database may already be closed.
   }
-  for (const suffix of ['', '-wal', '-shm']) {
-    rmSync(`${config.databasePath}${suffix}`, { force: true });
-  }
-  rmSync(mailSinkPath, { force: true });
-  try {
-    rmdirSync(e2eDir);
-  } catch {
-    // Leave the directory when it still holds other files.
-  }
+  rmSync(e2eDir, { recursive: true, force: true });
 }
 
 function shutdown(signal: string): void {

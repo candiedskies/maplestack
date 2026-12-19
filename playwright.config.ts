@@ -37,7 +37,6 @@ export default defineConfig({
       APP_SECRET: 'e2e-app-secret-0123456789abcdefghijklmnopqrstuvwxyz',
       APP_BASE_URL: baseURL,
       ADMIN_EMAILS: 'staff@example.com',
-      E2E_MAIL_SINK: join(e2eDir, 'emails.jsonl'),
     },
   },
 });

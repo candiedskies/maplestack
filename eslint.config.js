@@ -24,10 +24,15 @@ export default tseslint.config(
     files: ['**/*.{js,mjs,ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2022,
-      globals: globals.browser,
       parserOptions: {
         ecmaFeatures: { jsx: true },
       },
+    },
+  },
+  {
+    files: ['src/**/*.{js,mjs,ts,tsx}', 'public/**/*.js'],
+    languageOptions: {
+      globals: globals.browser,
     },
   },
   {
@@ -40,10 +45,6 @@ export default tseslint.config(
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       ...reactRefresh.configs.vite.rules,
-      'react-refresh/only-export-components': [
-        'warn',
-        { allowConstantExport: true },
-      ],
     },
   },
   {
@@ -56,13 +57,18 @@ export default tseslint.config(
     files: [
       'server/**/*.ts',
       'scripts/**/*.ts',
-      'tests/**/*.ts',
       'playwright.config.ts',
       'vite.config.ts',
       'eslint.config.js',
     ],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    files: ['tests/**/*.ts'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
 );
