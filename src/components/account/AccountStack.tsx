@@ -32,7 +32,9 @@ export function AccountStack({
     setStep,
     clearStep,
     loading,
+    ready,
   } = useAccount();
+  const blocked = loading || !ready;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +55,7 @@ export function AccountStack({
     action: () => Promise<void>,
     successText?: string,
   ) {
-    if (busyKey || loading) return;
+    if (busyKey || blocked) return;
     setBusyKey(key);
     setError(null);
     try {
@@ -78,7 +80,7 @@ export function AccountStack({
     title: string,
   ) {
     const key = `remove-${kind}-${id}`;
-    if (busyKey || loading) return;
+    if (busyKey || blocked) return;
     void runAction(
       key,
       () => removeItem(kind, id),
@@ -88,7 +90,7 @@ export function AccountStack({
 
   function toggleStep(stepId: string, title: string, done: boolean) {
     const key = `step-${stepId}`;
-    if (busyKey || loading) return;
+    if (busyKey || blocked) return;
     void runAction(
       key,
       () => (done ? clearStep(stepId) : setStep(stepId)),
@@ -160,7 +162,7 @@ export function AccountStack({
                         removeSaved('project', project.repo, project.name)
                       }
                       aria-label={`Remove ${project.name} from My Stack`}
-                      aria-disabled={busyKey || loading ? 'true' : undefined}
+                      aria-disabled={busyKey || blocked ? 'true' : undefined}
                       aria-busy={busy ? 'true' : undefined}
                     >
                       {busy ? (
@@ -220,7 +222,7 @@ export function AccountStack({
                         removeSaved('resource', resource.id, resource.title)
                       }
                       aria-label={`Remove ${resource.title} from My Stack`}
-                      aria-disabled={busyKey || loading ? 'true' : undefined}
+                      aria-disabled={busyKey || blocked ? 'true' : undefined}
                       aria-busy={busy ? 'true' : undefined}
                     >
                       {busy ? (

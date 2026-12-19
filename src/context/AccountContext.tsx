@@ -28,6 +28,8 @@ const STEP_KEYS = new Set(LAUNCH_STEPS.map((step) => step.id));
 const EMPTY_SAVED: SavedItems = { projects: [], resources: [] };
 const ACCOUNT_LOADING_MESSAGE =
   'Your account is still loading. Try again in a moment.';
+const ACCOUNT_UNAVAILABLE_MESSAGE =
+  'Your account could not load. Try again from the Account page.';
 
 export interface AccountContextValue {
   user: AuthUser | null;
@@ -37,6 +39,7 @@ export interface AccountContextValue {
   submissions: AccountSubmission[];
   isAdmin: boolean;
   loading: boolean;
+  ready: boolean;
   error: string | null;
   refresh: () => Promise<void>;
   saveItem: (kind: SavedKind, id: string) => Promise<void>;
@@ -101,6 +104,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [submissions, setSubmissions] = useState<AccountSubmission[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const applyAccountState = useCallback((state: AccountState) => {
@@ -110,6 +114,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setProgress(state.progress);
     setSubmissions(state.submissions);
     setIsAdmin(state.isAdmin);
+    setReady(true);
     setError(null);
   }, []);
 
@@ -120,6 +125,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setProgress(readGuestProgress());
     setSubmissions([]);
     setIsAdmin(false);
+    setReady(true);
     setError(null);
   }, []);
 
@@ -172,9 +178,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }
   }, [applyAccountState, resetToGuest]);
 
+  const assertCanSave = useCallback(() => {
+    if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
+    if (!ready) throw new Error(ACCOUNT_UNAVAILABLE_MESSAGE);
+  }, [loading, ready]);
+
   const saveItem = useCallback(
     async (kind: SavedKind, id: string) => {
-      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
+      assertCanSave();
       if (user) {
         const state = await api.addSavedItem(kind, id);
         applyAccountState(state);
@@ -188,12 +199,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [loading, user, applyAccountState],
+    [assertCanSave, user, applyAccountState],
   );
 
   const removeItem = useCallback(
     async (kind: SavedKind, id: string) => {
-      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
+      assertCanSave();
       if (user) {
         const state = await api.removeSavedItem(kind, id);
         applyAccountState(state);
@@ -207,12 +218,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [loading, user, applyAccountState],
+    [assertCanSave, user, applyAccountState],
   );
 
   const setStep = useCallback(
     async (stepId: string) => {
-      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
+      assertCanSave();
       if (user) {
         const state = await api.setStep(stepId);
         applyAccountState(state);
@@ -229,12 +240,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [loading, user, applyAccountState],
+    [assertCanSave, user, applyAccountState],
   );
 
   const clearStep = useCallback(
     async (stepId: string) => {
-      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
+      assertCanSave();
       if (user) {
         const state = await api.clearStep(stepId);
         applyAccountState(state);
@@ -247,7 +258,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [loading, user, applyAccountState],
+    [assertCanSave, user, applyAccountState],
   );
 
   const applyLocal = useCallback(async () => {
@@ -279,6 +290,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     submissions,
     isAdmin,
     loading,
+    ready,
     error,
     refresh,
     saveItem,

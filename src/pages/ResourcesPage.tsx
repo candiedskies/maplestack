@@ -45,6 +45,7 @@ export function ResourcesPage() {
     setStep,
     clearStep,
     loading: accountLoading,
+    ready: accountReady,
   } = useAccount();
   const [category, setCategory] = useState<ResourceFilter>('All');
   const [busyStep, setBusyStep] = useState<string | null>(null);
@@ -55,7 +56,8 @@ export function ResourcesPage() {
     doneSteps.includes(step.id),
   ).length;
   const progress = Math.round((doneCount / LAUNCH_STEPS.length) * 100);
-  const busy = accountLoading || busyStep !== null || resetting;
+  const busy =
+    accountLoading || !accountReady || busyStep !== null || resetting;
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -78,7 +80,7 @@ export function ResourcesPage() {
         : RESOURCES.filter((resource) => resource.category === category);
 
   async function toggleStep(id: string) {
-    if (busy || accountLoading) return;
+    if (busy) return;
     setBusyStep(id);
     setStepError(null);
     try {
@@ -99,7 +101,7 @@ export function ResourcesPage() {
   }
 
   async function resetSteps() {
-    if (busy || accountLoading || doneCount === 0) return;
+    if (busy || doneCount === 0) return;
     setResetting(true);
     setStepError(null);
     try {
@@ -169,9 +171,11 @@ export function ResourcesPage() {
                 Five steps to launch your world.{' '}
                 {accountLoading
                   ? 'Loading your saved progress…'
-                  : user
-                    ? 'Progress is saved to your account.'
-                    : 'Progress is saved in this browser. Sign in to sync it.'}
+                  : !accountReady
+                    ? 'Saved progress could not load. Try again from the Account page.'
+                    : user
+                      ? 'Progress is saved to your account.'
+                      : 'Progress is saved in this browser. Sign in to sync it.'}
               </p>
 
               <div

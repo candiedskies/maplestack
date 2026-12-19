@@ -19,17 +19,19 @@ export function BookmarkButton({
   showLabel = false,
   className = '',
 }: BookmarkButtonProps) {
-  const { saved, saveItem, removeItem, loading } = useAccount();
+  const { saved, saveItem, removeItem, loading, ready } = useAccount();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const list = kind === 'project' ? saved.projects : saved.resources;
   const active = list.includes(id);
-  const unavailable = busy || loading;
+  const blocked = !ready;
+  const unavailable = busy || blocked;
+  const spinning = busy || loading;
 
   async function handleToggle(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
-    if (busy || loading) return;
+    if (busy || loading || blocked) return;
 
     setBusy(true);
     setError(null);
@@ -52,10 +54,13 @@ export function BookmarkButton({
 
   const actionLabel = loading
     ? `Loading saved items for ${label}`
-    : active
-      ? `Remove ${label} from My Stack`
-      : `Save ${label} to My Stack`;
-  const accessibleLabel = loading ? actionLabel : (error ?? actionLabel);
+    : blocked
+      ? `Saved items unavailable for ${label}`
+      : active
+        ? `Remove ${label} from My Stack`
+        : `Save ${label} to My Stack`;
+  const accessibleLabel =
+    loading || blocked ? actionLabel : (error ?? actionLabel);
 
   return (
     <button
@@ -64,11 +69,11 @@ export function BookmarkButton({
       aria-pressed={active}
       aria-label={accessibleLabel}
       aria-disabled={unavailable ? 'true' : undefined}
-      aria-busy={unavailable ? 'true' : undefined}
+      aria-busy={spinning ? 'true' : undefined}
       title={accessibleLabel}
       onClick={handleToggle}
     >
-      {unavailable ? (
+      {spinning ? (
         <Loader2 size={16} className="spin" aria-hidden="true" />
       ) : active ? (
         <BookmarkCheck size={17} aria-hidden="true" />
@@ -79,11 +84,13 @@ export function BookmarkButton({
         <span>
           {loading
             ? 'Loading saved items…'
-            : error
-              ? 'Try again'
-              : active
-                ? 'Saved in My Stack'
-                : 'Save to My Stack'}
+            : blocked
+              ? 'Saved items unavailable'
+              : error
+                ? 'Try again'
+                : active
+                  ? 'Saved in My Stack'
+                  : 'Save to My Stack'}
         </span>
       ) : null}
     </button>
