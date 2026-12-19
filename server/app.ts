@@ -35,7 +35,9 @@ import {
 } from './db.ts';
 import { createSecurity, type RateLimitResult } from './security.ts';
 import {
+  changePasswordSchema,
   confirmEmailSchema,
+  deleteAccountSchema,
   emailOnlySchema,
   listingSchema,
   loginSchema,
@@ -1159,6 +1161,105 @@ export function createApp(
   }
 
   account.get('/state', (c) => c.json(accountState(c.get('user'))));
+
+  account.post('/password', async (c) => {
+    const user = c.get('user');
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(
+      `password-change:${ipHash}`,
+      20,
+      15 * 60 * 1000,
+    );
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many password attempts.');
+    }
+    const userLimit = security.rateLimit(
+      `password-change-user:${user.id}`,
+      5,
+      15 * 60 * 1000,
+    );
+    if (!userLimit.allowed) {
+      return rateLimited(c, userLimit, 'Too many password attempts.');
+    }
+
+    const body = await readJson(c, changePasswordSchema);
+    if (!body.ok) return body.response;
+    const { currentPassword, newPassword } = body.data;
+
+    const row = db
+      .prepare('SELECT email, password_hash FROM users WHERE id = ?')
+      .get(user.id) as { email: string; password_hash: string } | undefined;
+    if (!row) return c.json({ error: 'Sign in to continue.' }, 401);
+    if (
+      !(await security.verifyPassword(row.password_hash, currentPassword))
+    ) {
+      return c.json({ error: 'Current password is incorrect.' }, 400);
+    }
+
+    const localPart = row.email.split('@')[0] ?? '';
+    if (
+      localPart.length >= 4 &&
+      newPassword.toLowerCase().includes(localPart.toLowerCase())
+    ) {
+      return c.json(
+        { error: 'Choose a password that does not include your email address.' },
+        400,
+      );
+    }
+
+    const passwordHash = await security.hashPassword(newPassword);
+    withTransaction(db, () => {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+        passwordHash,
+        user.id,
+      );
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+      db.prepare('DELETE FROM auth_tokens WHERE user_id = ?').run(user.id);
+    });
+    issueSession(c, user.id, ipHash);
+    return c.json({ ok: true });
+  });
+
+  account.delete('/', async (c) => {
+    const user = c.get('user');
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(
+      `delete-account:${ipHash}`,
+      20,
+      15 * 60 * 1000,
+    );
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many account deletion attempts.');
+    }
+    const userLimit = security.rateLimit(
+      `delete-account-user:${user.id}`,
+      5,
+      15 * 60 * 1000,
+    );
+    if (!userLimit.allowed) {
+      return rateLimited(c, userLimit, 'Too many account deletion attempts.');
+    }
+
+    const body = await readJson(c, deleteAccountSchema);
+    if (!body.ok) return body.response;
+
+    const row = db
+      .prepare('SELECT password_hash FROM users WHERE id = ?')
+      .get(user.id) as { password_hash: string } | undefined;
+    if (!row) return c.json({ error: 'Sign in to continue.' }, 401);
+    if (!(await security.verifyPassword(row.password_hash, body.data.password))) {
+      return c.json({ error: 'Password is incorrect.' }, 400);
+    }
+
+    withTransaction(db, () => {
+      db.prepare(
+        'DELETE FROM servers WHERE owner_user_id = ? AND is_seed = 0',
+      ).run(user.id);
+      db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+    });
+    security.clearSessionCookie(c);
+    return c.json({ ok: true });
+  });
 
   account.post('/merge', async (c) => {
     const user = c.get('user');

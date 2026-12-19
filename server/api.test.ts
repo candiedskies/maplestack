@@ -1792,6 +1792,370 @@ test('project and resource submissions with staff moderation', async () => {
   }
 });
 
+test('account settings: change password and delete account', async () => {
+  const { app, db, sent, cleanup } = setupApp();
+  try {
+    const anonymous = createClient(app, BASE, '198.51.100.170');
+    assert.equal(
+      (
+        await anonymous.request('/api/account/password', {
+          method: 'POST',
+          body: {
+            currentPassword: 'Correct-Horse-Battery-9',
+            newPassword: 'New-Horse-Battery-42',
+          },
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (
+        await anonymous.request('/api/account', {
+          method: 'DELETE',
+          body: { password: 'Correct-Horse-Battery-9' },
+        })
+      ).status,
+      401,
+    );
+
+    const owner = createClient(app, BASE, '198.51.100.171');
+    await registerConfirmed(
+      owner,
+      sent,
+      'settings@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.172',
+    );
+    const ownerRow = db
+      .prepare('SELECT id FROM users WHERE email = ?')
+      .get('settings@example.com') as { id: string };
+
+    const createdListing = await owner.request('/api/servers', {
+      method: 'POST',
+      body: listingDraft(51),
+    });
+    assert.equal(createdListing.status, 201);
+    const ownedListing = await readJson<PublicServerShape>(createdListing);
+    assert.equal(
+      (
+        await owner.request('/api/account/saved/project/P0nk%2FCosmic', {
+          method: 'PUT',
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await owner.request('/api/account/saved/resource/cosmic-handbook', {
+          method: 'PUT',
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await owner.request('/api/account/progress/pick-base', {
+          method: 'PUT',
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await owner.request('/api/account/submissions', {
+          method: 'POST',
+          body: {
+            kind: 'project',
+            name: 'Settings Suggestion',
+            repo: 'settings-org/suggestion',
+            category: 'Developer tool',
+            summary: 'A project suggestion used to test account deletion.',
+          },
+        })
+      ).status,
+      201,
+    );
+    // Models an older owner link on a seed row that deletion must clear.
+    db.prepare('UPDATE servers SET owner_user_id = ? WHERE id = ?').run(
+      ownerRow.id,
+      'maplelegends',
+    );
+
+    // Wrong current password, weak passwords and email-based passwords fail.
+    const wrongCurrent = await owner.request('/api/account/password', {
+      method: 'POST',
+      body: {
+        currentPassword: 'Wrong-Password-123',
+        newPassword: 'New-Horse-Battery-42',
+      },
+    });
+    assert.equal(wrongCurrent.status, 400);
+    assert.match(
+      (await readJson<{ error: string }>(wrongCurrent)).error,
+      /Current password is incorrect/,
+    );
+    const weak = await owner.request('/api/account/password', {
+      method: 'POST',
+      body: {
+        currentPassword: 'Correct-Horse-Battery-9',
+        newPassword: 'short',
+      },
+    });
+    assert.equal(weak.status, 400);
+    const emailBased = await owner.request('/api/account/password', {
+      method: 'POST',
+      body: {
+        currentPassword: 'Correct-Horse-Battery-9',
+        newPassword: 'Settings-Horse-42',
+      },
+    });
+    assert.equal(emailBased.status, 400);
+    assert.match(
+      (await readJson<{ error: string }>(emailBased)).error,
+      /email address/,
+    );
+
+    // A second session is revoked when the password changes.
+    const secondDevice = createClient(app, BASE, '198.51.100.173');
+    assert.equal(
+      (
+        await secondDevice.request('/api/auth/login', {
+          method: 'POST',
+          body: {
+            email: 'settings@example.com',
+            password: 'Correct-Horse-Battery-9',
+          },
+        })
+      ).status,
+      200,
+    );
+    const oldCookie = new Map(owner.cookies);
+    const sessionCount = () =>
+      Number(
+        (
+          db
+            .prepare('SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?')
+            .get(ownerRow.id) as { count: number }
+        ).count,
+      );
+    const countAuthTokens = () =>
+      Number(
+        (
+          db
+            .prepare('SELECT COUNT(*) AS count FROM auth_tokens WHERE user_id = ?')
+            .get(ownerRow.id) as { count: number }
+        ).count,
+      );
+    db.prepare(
+      'INSERT INTO auth_tokens (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(
+      'password-change-token',
+      ownerRow.id,
+      'reset',
+      Date.now(),
+      Date.now() + 60 * 60 * 1000,
+    );
+    assert.equal(sessionCount(), 2);
+    assert.equal(countAuthTokens(), 1);
+
+    const changed = await owner.request('/api/account/password', {
+      method: 'POST',
+      body: {
+        currentPassword: 'Correct-Horse-Battery-9',
+        newPassword: 'New-Horse-Battery-42',
+      },
+    });
+    assert.equal(changed.status, 200);
+    assert.deepEqual(await readJson<{ ok: true }>(changed), { ok: true });
+    assert.equal(sessionCount(), 1);
+    assert.equal(countAuthTokens(), 0);
+    assert.notDeepEqual([...owner.cookies], [...oldCookie]);
+
+    const stale = createClient(app, BASE, '198.51.100.174');
+    for (const [name, value] of oldCookie) stale.cookies.set(name, value);
+    assert.equal((await stale.request('/api/account/state')).status, 401);
+    assert.equal((await secondDevice.request('/api/account/state')).status, 401);
+    assert.equal((await owner.request('/api/account/state')).status, 200);
+
+    assert.equal(
+      (
+        await anonymous.request('/api/auth/login', {
+          method: 'POST',
+          body: {
+            email: 'settings@example.com',
+            password: 'Correct-Horse-Battery-9',
+          },
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (
+        await anonymous.request('/api/auth/login', {
+          method: 'POST',
+          body: {
+            email: 'settings@example.com',
+            password: 'New-Horse-Battery-42',
+          },
+        })
+      ).status,
+      200,
+    );
+
+    // Password change and deletion attempts are rate limited per account.
+    const limitClient = createClient(app, BASE, '198.51.100.175');
+    await registerConfirmed(
+      limitClient,
+      sent,
+      'settings-limit@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.176',
+    );
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const response = await limitClient.request('/api/account/password', {
+        method: 'POST',
+        body: {
+          currentPassword: 'Wrong-Password-123',
+          newPassword: 'New-Horse-Battery-42',
+        },
+      });
+      assert.equal(response.status, 400);
+    }
+    const limitedPassword = await limitClient.request('/api/account/password', {
+      method: 'POST',
+      body: {
+        currentPassword: 'Correct-Horse-Battery-9',
+        newPassword: 'New-Horse-Battery-42',
+      },
+    });
+    assert.equal(limitedPassword.status, 429);
+    assert.match(
+      (await readJson<{ error: string }>(limitedPassword)).error,
+      /Too many password attempts/,
+    );
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const response = await limitClient.request('/api/account', {
+        method: 'DELETE',
+        body: { password: 'Wrong-Password-123' },
+      });
+      assert.equal(response.status, 400);
+    }
+    const limitedDelete = await limitClient.request('/api/account', {
+      method: 'DELETE',
+      body: { password: 'Correct-Horse-Battery-9' },
+    });
+    assert.equal(limitedDelete.status, 429);
+    assert.match(
+      (await readJson<{ error: string }>(limitedDelete)).error,
+      /Too many account deletion attempts/,
+    );
+
+    // A wrong delete password keeps the account and its data.
+    const wrongDelete = await owner.request('/api/account', {
+      method: 'DELETE',
+      body: { password: 'Wrong-Password-123' },
+    });
+    assert.equal(wrongDelete.status, 400);
+    assert.match(
+      (await readJson<{ error: string }>(wrongDelete)).error,
+      /Password is incorrect/,
+    );
+    assert.equal((await owner.request('/api/account/state')).status, 200);
+
+    db.prepare(
+      'INSERT INTO auth_tokens (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(
+      'delete-account-token',
+      ownerRow.id,
+      'reset',
+      Date.now(),
+      Date.now() + 60 * 60 * 1000,
+    );
+    assert.equal(countAuthTokens(), 1);
+
+    const deleted = await owner.request('/api/account', {
+      method: 'DELETE',
+      body: { password: 'New-Horse-Battery-42' },
+    });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(await readJson<{ ok: true }>(deleted), { ok: true });
+    const clearedCookie = deleted.headers.getSetCookie().join('; ');
+    assert.match(clearedCookie, /maplestack_session=;/);
+    assert.match(clearedCookie, /max-age=0/i);
+
+    // The account, its sessions and its data are gone.
+    const countForUser = (table: string) =>
+      Number(
+        (
+          db
+            .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`)
+            .get(ownerRow.id) as { count: number }
+        ).count,
+      );
+    assert.equal(
+      Number(
+        (
+          db
+            .prepare('SELECT COUNT(*) AS count FROM users WHERE id = ?')
+            .get(ownerRow.id) as { count: number }
+        ).count,
+      ),
+      0,
+    );
+    assert.equal(countForUser('saved_items'), 0);
+    assert.equal(countForUser('launch_progress'), 0);
+    assert.equal(countForUser('submissions'), 0);
+    assert.equal(countForUser('sessions'), 0);
+    assert.equal(countForUser('auth_tokens'), 0);
+    assert.equal((await owner.request('/api/account/state')).status, 401);
+    assert.equal((await anonymous.request('/api/account/state')).status, 401);
+
+    // Owned custom listings are deleted; seed rows stay with no owner link.
+    assert.equal(
+      Number(
+        (
+          db
+            .prepare('SELECT COUNT(*) AS count FROM servers WHERE id = ?')
+            .get(ownedListing.id) as { count: number }
+        ).count,
+      ),
+      0,
+    );
+    const serverRows = db
+      .prepare('SELECT id, owner_user_id, is_seed FROM servers')
+      .all() as unknown as {
+      id: string;
+      owner_user_id: string | null;
+      is_seed: number;
+    }[];
+    assert.equal(serverRows.length, SEED_COUNT);
+    assert.ok(
+      serverRows.every((row) => row.is_seed === 1 && row.owner_user_id === null),
+    );
+    const toplist = await readJson<{ servers: PublicServerShape[] }>(
+      await anonymous.request('/api/toplist'),
+    );
+    assert.equal(toplist.servers.length, SEED_COUNT);
+    assert.ok(
+      !toplist.servers.some((server) => server.id === ownedListing.id),
+    );
+
+    // Other accounts are not touched.
+    assert.equal(
+      Number(
+        (
+          db
+            .prepare('SELECT COUNT(*) AS count FROM users WHERE email = ?')
+            .get('settings-limit@example.com') as { count: number }
+        ).count,
+      ),
+      1,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test('old database migration drops claims and verified while keeping rows', () => {
   const dir = mkdtempSync(join(tmpdir(), 'maplestack-migration-test-'));
   const dbPath = join(dir, 'old.db');

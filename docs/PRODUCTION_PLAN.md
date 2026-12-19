@@ -213,9 +213,9 @@ Delete:
 
 ### Task 8: Account settings and deletion
 - **Files:** `server/app.ts`, `server/validation.ts`, `server/api.test.ts`, `src/pages/AccountPage.tsx`, `src/components/account/AccountSettings.tsx`, `src/lib/api.ts`.
-- [ ] Add password change and account deletion endpoints with current-password checks, rate limits and password rules. Password change revokes all old sessions and sets a new session cookie. Deletion removes owner-added server listings, cascades account data, leaves seed servers intact and clears the cookie.
-- [ ] Add Settings UI: change password form with inline errors and focus management; sign out; delete account confirmation that requires the password and typed confirmation text. Explain what data is deleted.
-- [ ] Check: API tests for wrong password, weak password, old session revoked, deletion effects on owned listings, seed rows, saved items, progress and submissions; browser check for confirmation flow and error states.
+- [x] Add password change and account deletion endpoints with current-password checks, rate limits and password rules. Password change revokes all old sessions and sets a new session cookie. Deletion removes owner-added server listings, cascades account data, leaves seed servers intact and clears the cookie.
+- [x] Add Settings UI: change password form with inline errors and focus management; sign out; delete account confirmation that requires the password and typed confirmation text. Explain what data is deleted.
+- [x] Check: API tests for wrong password, weak password, old session revoked, deletion effects on owned listings, seed rows, saved items, progress and submissions; browser check for confirmation flow and error states.
 
 ## Phase 3 — Production hardening
 

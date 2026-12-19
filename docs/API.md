@@ -33,6 +33,8 @@ The API is served by Hono from the same origin as the frontend under `/api`. In 
 | `POST /api/auth/password/reset` | 20 / 15 min / IP |
 | `POST /api/servers` | 10 / hour / IP; 10 / hour / account |
 | `POST /api/account/submissions` | 10 / hour / IP; 10 / hour / account |
+| `POST /api/account/password` | 20 / 15 min / IP; 5 / 15 min / account |
+| `DELETE /api/account` | 20 / 15 min / IP; 5 / 15 min / account |
 
 The `429` error message includes a wait such as `Try again in 24h.` or `Try again in 15m.`.
 
@@ -347,6 +349,26 @@ Behavior and errors:
 - `409` when the account already has 10 pending suggestions: `You already have 10 suggestions waiting for review.`
 - Anonymous requests return `401`. Suggestions from other accounts are never included in `GET /api/account/state`.
 
+### `POST /api/account/password`
+
+Changes the signed-in user's password and returns `{ "ok": true }`.
+
+Body: `{ "currentPassword": "...", "newPassword": "..." }`.
+
+- Rate limit: 20 / 15 min / IP and 5 / 15 min / account for all attempts.
+- `400` for a missing current password, a new password outside 12–128 characters, a new password that includes the email local part (4 or more characters), or `Current password is incorrect.` when the current password is wrong. A wrong current password does not end the session.
+- On success, all sessions and auth tokens for the user are deleted and a fresh session cookie is set. Other devices are signed out and the current browser stays signed in.
+
+### `DELETE /api/account`
+
+Deletes the signed-in user's account and returns `{ "ok": true }`.
+
+Body: `{ "password": "..." }`.
+
+- Rate limit: 20 / 15 min / IP and 5 / 15 min / account for all attempts.
+- `400` for a missing password or `Password is incorrect.` when the password is wrong. A wrong password does not change the account.
+- On success, owner-added server listings (`is_seed = 0`) are deleted with their votes and stats, then the user row is deleted. Cascades remove saved items, launch progress, submissions, sessions and auth tokens. Seed servers stay, and any seed owner link (`owner_user_id`) or review reference (`reviewed_by`) becomes `NULL`. The session cookie is cleared.
+
 ### `PUT /api/account/saved/:kind/:id`
 
 - `kind` must be `project` or `resource`; otherwise `400 { "error": "Choose project or resource." }`.
@@ -418,6 +440,7 @@ Success `200`:
 - `saved_items` stores one row per `(user_id, kind, item_key)` and cascades when the user row is deleted.
 - `launch_progress` stores one row per `(user_id, step_id)` and cascades when the user row is deleted.
 - `submissions` belongs to `user_id` and cascades when the user row is deleted. The `reviewed_by` reference is set to `NULL` if a reviewer is deleted.
+- `DELETE /api/account` deletes the user's owner-added `servers` rows and the user row in one transaction. Seed rows stay, and their `owner_user_id` reference is set to `NULL` when the owner row is deleted.
 
 ## Staff routes
 

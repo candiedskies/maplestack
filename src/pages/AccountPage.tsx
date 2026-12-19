@@ -16,7 +16,6 @@ import {
   Info,
   KeyRound,
   Loader2,
-  LogOut,
   Mail,
   Pencil,
   Plus,
@@ -27,6 +26,7 @@ import {
 } from 'lucide-react';
 import { SubmitServerModal } from '../components/SubmitServerModal';
 import { AccountModeration } from '../components/account/AccountModeration';
+import { AccountSettings } from '../components/account/AccountSettings';
 import { AccountStack } from '../components/account/AccountStack';
 import { AccountSubmissions } from '../components/account/AccountSubmissions';
 import { useAccount } from '../context/AccountContext';
@@ -574,6 +574,22 @@ export function AccountPage() {
     } finally {
       setBusyAction(null);
     }
+  }
+
+  async function handleAccountDeleted() {
+    closeAnalytics();
+    setSubmitOpen(false);
+    setEditingServer(null);
+    setConfirmDeleteId(null);
+    setAuthMode('login');
+    setEmail('');
+    setPassword('');
+    setAuthError(null);
+    setAuthNotice('Your account and its data were deleted.');
+    setAwaitingEmail(null);
+    setResendNotice(null);
+    setResendError(null);
+    await refresh().catch(() => undefined);
   }
 
   async function retryAccountLoad() {
@@ -1177,20 +1193,6 @@ export function AccountPage() {
                     <Plus size={15} strokeWidth={2.8} aria-hidden="true" />
                     Add a listing
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => void handleLogout()}
-                    aria-disabled={busyAction ? 'true' : undefined}
-                    aria-busy={busyAction === 'logout' ? 'true' : undefined}
-                  >
-                    {busyAction === 'logout' ? (
-                      <Loader2 size={15} className="spin" aria-hidden="true" />
-                    ) : (
-                      <LogOut size={15} aria-hidden="true" />
-                    )}
-                    {busyAction === 'logout' ? 'Signing out…' : 'Sign out'}
-                  </button>
                 </div>
               </div>
 
@@ -1378,6 +1380,14 @@ export function AccountPage() {
               </section>
 
               <AccountSubmissions />
+
+              <AccountSettings
+                onNotify={showToast}
+                onAuthFailure={handleAuthFailure}
+                onSignOut={() => void handleLogout()}
+                signOutBusy={busyAction === 'logout'}
+                onDeleted={handleAccountDeleted}
+              />
 
               {isAdmin ? (
                 <AccountModeration

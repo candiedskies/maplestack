@@ -322,8 +322,13 @@
 
   .owned-card,
   .submission-card,
-  .moderation-panel {
+  .moderation-panel,
+  .settings-panel {
     padding: 15px;
+  }
+
+  .settings-grid {
+    grid-template-columns: 1fr;
   }
 
   .resources-head-side {

@@ -11,12 +11,14 @@ const emailSchema = z
   .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email address.')
   .transform((value) => value.toLowerCase());
 
+const newPasswordSchema = z
+  .string()
+  .min(12, 'Use at least 12 characters for your password.')
+  .max(128, 'Keep the password under 128 characters.');
+
 export const registerSchema = z.object({
   email: emailSchema,
-  password: z
-    .string()
-    .min(12, 'Use at least 12 characters for your password.')
-    .max(128, 'Keep the password under 128 characters.'),
+  password: newPasswordSchema,
 });
 
 export const loginSchema = z.object({
@@ -42,9 +44,21 @@ export const confirmEmailSchema = z.object({
 
 export const resetPasswordSchema = z.object({
   token: authTokenSchema,
+  password: newPasswordSchema,
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z
+    .string()
+    .min(1, 'Enter your current password.')
+    .max(128, 'Keep the password under 128 characters.'),
+  newPassword: newPasswordSchema,
+});
+
+export const deleteAccountSchema = z.object({
   password: z
     .string()
-    .min(12, 'Use at least 12 characters for your password.')
+    .min(1, 'Enter your password.')
     .max(128, 'Keep the password under 128 characters.'),
 });
 

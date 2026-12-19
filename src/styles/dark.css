@@ -825,7 +825,8 @@
 /* Submissions and moderation */
 
 [data-theme='dark'] .submission-card,
-[data-theme='dark'] .moderation-panel {
+[data-theme='dark'] .moderation-panel,
+[data-theme='dark'] .settings-panel {
   border-color: var(--line-strong);
   background: var(--panel);
   box-shadow: 0 5px 0 rgba(0, 0, 0, 0.4);
@@ -859,4 +860,12 @@
   border-color: var(--line-strong);
   background: rgba(255, 209, 102, 0.1);
   color: var(--text);
+}
+
+[data-theme='dark'] .settings-danger {
+  border-color: rgba(255, 143, 112, 0.45);
+}
+
+[data-theme='dark'] .settings-danger .moderation-head h3 {
+  color: #ffb7a1;
 }

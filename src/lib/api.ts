@@ -200,6 +200,23 @@ export const api = {
     );
   },
 
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ ok: true }> {
+    return request<{ ok: true }>('/api/account/password', {
+      method: 'POST',
+      body: jsonBody({ currentPassword, newPassword }),
+    });
+  },
+
+  deleteAccount(password: string): Promise<{ ok: true }> {
+    return request<{ ok: true }>('/api/account', {
+      method: 'DELETE',
+      body: jsonBody({ password }),
+    });
+  },
+
   createSubmission(draft: SubmissionDraft): Promise<AccountSubmission> {
     return request<AccountSubmission>('/api/account/submissions', {
       method: 'POST',
