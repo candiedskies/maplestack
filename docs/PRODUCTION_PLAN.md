@@ -220,9 +220,9 @@ Delete:
 ## Phase 3 — Production hardening
 
 ### Task 9: Operations baseline
-- [ ] Add `scripts/backup-db.ts` using a WAL-safe SQLite backup (`VACUUM INTO` or the Node SQLite backup API) and `scripts/restore-check.ts` that restores to a temporary path and checks core table counts. Add scripts `backup` and `backup:check`; document schedule, retention, off-site copy and restore drill in README and HANDOFF.
-- [ ] Add a reverse-proxy and process-manager example (TLS, HTTP/2, gzip/brotli, timeouts, `TRUST_PROXY=1`, `APP_ORIGINS` when `Host` is rewritten). State that in-memory rate limits require one app process or shared storage.
-- [ ] Update `.env.example` with `ADMIN_EMAILS` and notes for the new production setup.
+- [x] Add `scripts/backup-db.ts` using a WAL-safe SQLite backup (`VACUUM INTO` or the Node SQLite backup API) and `scripts/restore-check.ts` that restores to a temporary path and checks core table counts. Add scripts `backup` and `backup:check`; document schedule, retention, off-site copy and restore drill in README and HANDOFF.
+- [x] Add a reverse-proxy and process-manager example (TLS, HTTP/2, gzip/brotli, timeouts, `TRUST_PROXY=1`, `APP_ORIGINS` when `Host` is rewritten). State that in-memory rate limits require one app process or shared storage.
+- [x] Update `.env.example` with `ADMIN_EMAILS` and notes for the new production setup.
 
 ### Task 10: Server hardening
 - [ ] `/api/health` runs a cheap SQLite query, returns `200 { ok: true }` or `503 { ok: false }` without leaking paths; add a failing-database test.

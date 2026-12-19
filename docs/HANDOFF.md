@@ -17,15 +17,17 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Account settings browser checks | Passed on dev preview with a temporary database and `APP_ORIGINS`: Settings light/dark layout at 1440 px and 390 px with no horizontal overflow, password validation and focus, wrong-current-password error, successful password change, sign out, delete-account validation, wrong delete password, and confirmed deletion returning to sign in with a notice |
 | Saved UI browser checks | Passed at 390 px and 1440 px: empty, partial and full saved lists; guest saves, launch progress reload and sign-in merge; My Stack remove and step links; no horizontal overflow; dark theme; delayed account-state guard passed for signed-in and guest loads |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5 and Phase 2 Tasks 6–8 are complete and committed on this branch; check `git log --oneline` for the latest Task 8 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
+| Operations scripts | Passed on a temporary database: `npm run backup` wrote a mode-`600` copy safely while another connection held an open write transaction (the uncommitted row was excluded); `npm run backup:check` restored it to a temporary path with `integrity_check: ok`, 0 foreign-key violations and matching counts for all 11 core tables; existing targets, missing files and non-database input returned errors with exit 1 |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Task 9 are complete and committed on this branch; check `git log --oneline` for the latest commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
 | CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
 | Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress` and `submissions` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 2 Task 8. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 3 Task 9. |
 
 ## What was verified in code review
 
 - Read all server files, all frontend source files, styles, configs, data files and tests.
 - Ran the typecheck, production build and all API tests successfully (14 tests after Task 8).
+- Task 9 operations baseline added `scripts/backup-db.ts`, `scripts/restore-check.ts`, `npm run backup` and `npm run backup:check`, a nginx reverse-proxy example, a systemd unit and `docs/DEPLOYMENT.md`. The scripts were checked on a temporary database with a live writer, an uncommitted write excluded from the backup, a full restore check of all core tables, and error paths; `npm run typecheck`, `npm run build` and `npm test` passed (14 tests). The nginx and systemd examples were not run on a real host.
 - Task 8 review checked password change and deletion schemas, current-password and password-rule errors, session and auth-token revocation, fresh session cookie, per-account rate-limit responses, transactional deletion of owner-added listings and account data, seed-row preservation with owner links cleared, cookie clearing, Settings validation/focus, sign out and the typed-confirmation delete form. `npm run typecheck`, `npm run build` and `npm test` passed (14 tests).
 - A Task 8 fresh-eyes review simplified the Settings error-clearing handlers, clarified the delete-account copy to name staff notes, added auth-token insertion and cleanup checks to the password-change and deletion test, and fixed the CHANGELOG list spacing and HANDOFF wording. `npm run typecheck`, `npm run build` and `npm test` passed (14 tests). The copy change was not browser-checked.
 - Task 7 review checked submission normalization and display helpers, catalog and duplicate-open checks, the pending cap, IP and account rate limits, owner isolation, admin `403` and staff `404`/`400` handling, moderation filters, staff listing visibility access, notes limits, re-submission after rejection, and UI focus/validation states. `npm run typecheck`, `npm run build` and `npm test` passed (13 tests).
@@ -106,6 +108,8 @@ Copy these files and folders:
 ```text
 src/
 server/
+scripts/
+deploy/
 public/
 docs/
 README.md
@@ -129,6 +133,7 @@ dist/             # rebuild with npm run build
 data/             # local DB, WAL files, .dev-secret
 .env / .env.*     # real secrets (keep .env.example)
 screenshots/
+backups/          # database backups contain account data
 ```
 
 If you need to migrate existing data, stop the API first, then copy `data/maplestack.db` together with any `-wal` and `-shm` files. Keep the same `APP_SECRET` if signed voter cookies and rate-limit fingerprints should stay stable. Otherwise export code only and let the API create and seed a fresh database.
@@ -164,7 +169,8 @@ The server does not load `.env` files automatically. Export variables or set the
 3. Start with `npm start` from the repository root. `npm start` sets `NODE_ENV=production` and runs `node server/index.ts`.
 4. Check `GET /api/health` returns `{"ok":true}` over HTTPS.
 5. Confirm cookies are `__Host-maplestack_session` / `__Host-maplestack_voter` with `Secure`, `HttpOnly`, `SameSite=Lax`.
-6. Back up the SQLite database (including WAL files when the server is stopped or use SQLite's backup method).
+6. Run one app process behind the proxy. `deploy/nginx.conf.example` and `deploy/maplestack.service` are starting points; see [docs/DEPLOYMENT.md](DEPLOYMENT.md) for the single-process rule, proxy headers, timeouts and compression.
+7. Back up with `npm run backup` on a schedule (default output `backups/maplestack-<timestamp>.db`). Copy backups off-site, keep 7 daily and 4 weekly copies, and run `npm run backup:check` monthly as a restore drill. See [docs/DEPLOYMENT.md](DEPLOYMENT.md#backups) for cron, retention and restore steps.
 
 The server serves the built frontend from `./dist` and falls back to `dist/index.html` for non-API paths. Start it from the project root. `npm run preview` serves `dist` only and does not start or proxy the API.
 
@@ -196,6 +202,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [ ] On `/account` Settings, submit the empty change-password form, a mismatch, a wrong current password and a short password; confirm inline errors and focus. Change the password and confirm other sessions are signed out and this session stays signed in. Use Sign out and confirm `/account` returns to sign in, the header CTA says “Sign in”, old `/owners` URLs redirect to `/account`, and protected API calls return `401`.
 - [ ] On `/account` Settings, try deleting the account without a password, with lowercase `delete`, and with a wrong password; confirm inline errors. With a test account, confirm the password and `DELETE`; confirm the page returns to sign in with a deletion notice, `/api/account/state` returns `401`, custom listings are gone, and seed servers remain.
 - [ ] Click **Sync GitHub** on `/` and confirm it reports all 32 repos synced with no CSP errors in the console.
+- [ ] Run `npm run backup`, then `npm run backup:check -- <backup file>`. Confirm `integrity_check: ok`, 0 foreign-key violations, and core table counts that match the live database.
 - [ ] On mobile widths (320–390 px), check toasts, modal layout and table overflow.
 
 ## Known issues and next steps
@@ -221,7 +228,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 4. In-memory rate limits
 
 - All limits live in `Map` buckets in `server/security.ts`. They reset on restart and are not shared between processes.
-- A multi-instance deployment needs a shared store (for example Redis) or single-instance routing. Vote/cooldown and IP-limit checks backed by SQLite are separate from these in-memory limits.
+- Run one app process per database. A multi-instance deployment needs a shared store (for example Redis) for rate limits and sessions. Vote/cooldown and IP-limit checks backed by SQLite are separate from these in-memory limits. See [docs/DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### 5. Seed changes need a migration
 
@@ -231,7 +238,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 6. Smaller cleanup candidates (not required)
 
 - `package.json` still lists `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/dm-sans`, but `src/main.tsx` imports only Fredoka, Nunito, Pixelify Sans and JetBrains Mono.
-- The `/account` page supports auth, My Stack (saved projects, resources and launch progress), project/resource submissions, staff Moderation and My servers with hidden status, edit and delete listings. Account settings arrive in Task 8. Old `/owners*` URLs redirect to `/account*`.
+- The `/account` page supports auth, My Stack (saved projects, resources and launch progress), project/resource submissions, staff Moderation, Settings (change password, sign out, delete account) and My servers with hidden status, edit and delete listings. Old `/owners*` URLs redirect to `/account*`.
 - `.env` loading is manual. If adding `--env-file` or dotenv support, keep production fail-fast validation and do not commit secrets.
 
 ## Where to look next
@@ -239,5 +246,6 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [docs/PRODUCTION_PLAN.md](PRODUCTION_PLAN.md) — approved production plan, including the Account redesign and no-DNS listing model.
 - [README.md](../README.md) — setup, env table, scripts, structure and deployment.
 - [docs/API.md](API.md) — endpoints, payloads, errors, rate limits and cookies.
+- [docs/DEPLOYMENT.md](DEPLOYMENT.md) — reverse proxy and systemd examples, single-process rule, backups, retention and restore drill.
 - [AGENTS.md](../AGENTS.md) — agent rules, invariants, style architecture and known issues.
 - [CHANGELOG.md](../CHANGELOG.md) — completed changes and verification record.
