@@ -130,7 +130,7 @@ export function AccountModeration({
     submission: ModerationSubmission,
     status: 'approved' | 'rejected',
   ) {
-    const key = `review-${submission.id}`;
+    const key = `review-${submission.id}-${status}`;
     if (reviewBusy) return;
     setReviewBusy(key);
     setSubmissionsError(null);
@@ -284,7 +284,10 @@ export function AccountModeration({
               );
               const summary = submissionSummary(submission.payload);
               const userNotes = submissionNotes(submission.payload);
-              const busy = reviewBusy === `review-${submission.id}`;
+              const approveBusy =
+                reviewBusy === `review-${submission.id}-approved`;
+              const rejectBusy =
+                reviewBusy === `review-${submission.id}-rejected`;
               const disabled = reviewBusy !== null;
               return (
                 <article
@@ -361,9 +364,9 @@ export function AccountModeration({
                             void reviewSubmission(submission, 'approved')
                           }
                           aria-disabled={disabled ? 'true' : undefined}
-                          aria-busy={busy ? 'true' : undefined}
+                          aria-busy={approveBusy ? 'true' : undefined}
                         >
-                          {busy ? (
+                          {approveBusy ? (
                             <Loader2
                               size={14}
                               className="spin"
@@ -381,9 +384,17 @@ export function AccountModeration({
                             void reviewSubmission(submission, 'rejected')
                           }
                           aria-disabled={disabled ? 'true' : undefined}
-                          aria-busy={busy ? 'true' : undefined}
+                          aria-busy={rejectBusy ? 'true' : undefined}
                         >
-                          <X size={14} aria-hidden="true" />
+                          {rejectBusy ? (
+                            <Loader2
+                              size={14}
+                              className="spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <X size={14} aria-hidden="true" />
+                          )}
                           Reject
                         </button>
                       </div>

@@ -1535,7 +1535,8 @@ test('project and resource submissions with staff moderation', async () => {
       /10 suggestions waiting for review/,
     );
 
-    // Submission creation is limited to 10 per hour per account.
+    // Submission creation is limited to 10 per hour per account. Each request
+    // uses a new IP so only the account limit can stop it.
     const limited = createClient(app, BASE, '198.51.100.141');
     await registerConfirmed(
       limited,
@@ -1547,6 +1548,7 @@ test('project and resource submissions with staff moderation', async () => {
     for (let index = 1; index <= 10; index += 1) {
       const response = await limited.request('/api/account/submissions', {
         method: 'POST',
+        ip: `203.0.113.${index}`,
         body: {
           ...projectDraft,
           name: `Limited Project ${index}`,
@@ -1557,12 +1559,73 @@ test('project and resource submissions with staff moderation', async () => {
     }
     const limitedPost = await limited.request('/api/account/submissions', {
       method: 'POST',
+      ip: '203.0.113.60',
       body: { ...projectDraft, repo: 'Limited-Org/Project-11' },
     });
     assert.equal(limitedPost.status, 429);
     assert.ok(Number(limitedPost.headers.get('retry-after')) > 0);
     assert.match(
       (await readJson<{ error: string }>(limitedPost)).error,
+      /Too many submission attempts\. Try again in/,
+    );
+
+    // One IP is also limited to 10 submission attempts per hour, even across
+    // accounts that are below their own limit.
+    const ipFirst = createClient(app, BASE, '198.51.100.143');
+    await registerConfirmed(
+      ipFirst,
+      sent,
+      'submission-ip-one@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.144',
+    );
+    const ipSecond = createClient(app, BASE, '198.51.100.145');
+    await registerConfirmed(
+      ipSecond,
+      sent,
+      'submission-ip-two@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.146',
+    );
+    const sharedIp = '203.0.113.200';
+    for (let index = 1; index <= 5; index += 1) {
+      assert.equal(
+        (
+          await ipFirst.request('/api/account/submissions', {
+            method: 'POST',
+            ip: sharedIp,
+            body: {
+              ...projectDraft,
+              name: `Shared IP One ${index}`,
+              repo: `Shared-Ip-One/Project-${index}`,
+            },
+          })
+        ).status,
+        201,
+      );
+      assert.equal(
+        (
+          await ipSecond.request('/api/account/submissions', {
+            method: 'POST',
+            ip: sharedIp,
+            body: {
+              ...projectDraft,
+              name: `Shared IP Two ${index}`,
+              repo: `Shared-Ip-Two/Project-${index}`,
+            },
+          })
+        ).status,
+        201,
+      );
+    }
+    const ipLimitedPost = await ipFirst.request('/api/account/submissions', {
+      method: 'POST',
+      ip: sharedIp,
+      body: { ...projectDraft, repo: 'Shared-Ip-One/Project-6' },
+    });
+    assert.equal(ipLimitedPost.status, 429);
+    assert.match(
+      (await readJson<{ error: string }>(ipLimitedPost)).error,
       /Too many submission attempts\. Try again in/,
     );
 

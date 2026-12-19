@@ -66,7 +66,7 @@ Development defaults:
 | `npm run dev:api` | API with `node --watch server/index.ts`. |
 | `npm run build` | Typechecks client and server, then builds the frontend to `dist/`. |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `server`. |
-| `npm test` / `npm run test:api` | Runs the 12 API tests with `node --test server/api.test.ts`. |
+| `npm test` / `npm run test:api` | Runs the 13 API tests with `node --test server/api.test.ts`. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
 | `npm run preview` | Vite preview of `dist/` on port 3000. It does not start the API. Use `npm start` for the full production app. |
 
@@ -127,15 +127,15 @@ Important production notes:
 │   ├── security.ts       # Argon2 hashing, sessions, voter cookie, IP hashing, origin check, rate limits
 │   ├── email.ts          # Resend delivery and development log mailer
 │   ├── validation.ts     # zod request schemas
-│   └── api.test.ts       # Node test suite (12 tests)
+│   └── api.test.ts       # Node test suite (13 tests)
 ├── src/
 │   ├── App.tsx           # Routes
 │   ├── main.tsx          # React entry and font imports
 │   ├── context/          # AccountContext with shared state and guest merge
 │   ├── pages/            # ProjectsPage, ResourcesPage, TopListPage, AccountPage
-│   ├── components/       # Layout, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack
+│   ├── components/       # Layout, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmissionModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack, account/AccountSubmissions, account/AccountModeration
 │   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds
-│   ├── lib/              # API client, formatting, storage, theme
+│   ├── lib/              # API client, formatting, storage, theme, submission normalization and display
 │   ├── styles/           # Layered CSS (see below)
 │   ├── styles.css        # CSS import order
 │   └── types.ts          # Shared TypeScript types
