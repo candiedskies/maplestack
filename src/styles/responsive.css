@@ -648,7 +648,8 @@
   .footer-col a,
   .path-link,
   .auth-tab,
-  .range-btn {
+  .range-btn,
+  .bookmark-btn-labeled {
     min-height: 44px;
   }
 
