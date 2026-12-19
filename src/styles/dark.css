@@ -721,3 +721,103 @@
 [data-theme='dark'] .toast svg {
   color: var(--gold);
 }
+
+/* Bookmarks and My Stack */
+
+[data-theme='dark'] .bookmark-btn {
+  border-color: var(--line-strong);
+  background: var(--panel);
+  color: var(--text-soft);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='dark'] .bookmark-btn:hover {
+  border-color: var(--gold);
+  background: rgba(255, 209, 102, 0.12);
+  color: var(--gold);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+}
+
+[data-theme='dark'] .bookmark-btn.active,
+[data-theme='dark'] .bookmark-btn.active:hover {
+  border-color: #e2ae43;
+  background: var(--gold);
+  color: #2a1c0d;
+  box-shadow: 0 2px 0 #8a5f14;
+}
+
+[data-theme='dark'] .bookmark-btn-labeled {
+  border-color: var(--brown);
+  box-shadow: 0 3px 0 #09110e;
+}
+
+[data-theme='dark'] .bookmark-btn-labeled:hover {
+  box-shadow: 0 5px 0 #09110e;
+}
+
+[data-theme='dark'] .path-error {
+  border-color: rgba(255, 143, 112, 0.4);
+  background: rgba(255, 135, 72, 0.12);
+  color: #ffb7a1;
+}
+
+[data-theme='dark'] .stack-panel {
+  border-color: var(--line-strong);
+  background: var(--panel);
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.4);
+}
+
+[data-theme='dark'] .stack-item,
+[data-theme='dark'] .stack-step {
+  border-color: var(--line);
+  background: var(--panel-soft);
+}
+
+[data-theme='dark'] .stack-empty {
+  border-color: var(--line-strong);
+  background: var(--bg);
+  color: var(--text-soft);
+}
+
+[data-theme='dark'] .stack-count {
+  background: var(--bg-deep);
+  color: var(--text-soft);
+}
+
+[data-theme='dark'] .stack-remove {
+  border-color: var(--line-strong);
+  background: var(--panel);
+  color: var(--text-soft);
+}
+
+[data-theme='dark'] .stack-remove:hover {
+  border-color: var(--brown);
+  background: rgba(255, 209, 102, 0.12);
+  color: var(--gold);
+}
+
+[data-theme='dark'] .stack-check {
+  border-color: var(--line-strong);
+  background: var(--bg);
+  color: var(--gold);
+}
+
+[data-theme='dark'] .stack-check:hover {
+  border-color: var(--gold);
+  background: rgba(255, 209, 102, 0.12);
+}
+
+[data-theme='dark'] .stack-check.done,
+[data-theme='dark'] .stack-check.done:hover {
+  border-color: #e2ae43;
+  background: var(--gold);
+  color: #2a1c0d;
+}
+
+[data-theme='dark'] .stack-step-num {
+  color: #ffb070;
+}
+
+[data-theme='dark'] .stack-step.done .stack-step-link {
+  color: var(--text-soft);
+}

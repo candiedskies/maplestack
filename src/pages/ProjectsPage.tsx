@@ -17,6 +17,7 @@ import {
 import { PixelLeaf } from '../components/Logo';
 import { ProjectCard } from '../components/ProjectCard';
 import { ProjectModal } from '../components/ProjectModal';
+import { useAccount } from '../context/AccountContext';
 import {
   PROJECTS,
   PROJECT_CATEGORIES,
@@ -106,6 +107,7 @@ function mapGitHubRepo(
 }
 
 export function ProjectsPage() {
+  const { saved } = useAccount();
   const [statsByRepo, setStatsByRepo] = useState<Record<string, RepoStats>>(
     () => {
       const cache = readCache();
@@ -131,6 +133,7 @@ export function ProjectsPage() {
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryFilter>('All');
+  const [savedOnly, setSavedOnly] = useState(false);
   const [language, setLanguage] = useState('All');
   const [sort, setSort] = useState<SortKey>('pushed');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -169,9 +172,16 @@ export function ProjectsPage() {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [projects]);
 
+  const savedCount = useMemo(
+    () =>
+      projects.filter((project) => saved.projects.includes(project.repo))
+        .length,
+    [projects, saved.projects],
+  );
+
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [query, category, language, sort]);
+  }, [query, category, savedOnly, language, sort]);
 
   useEffect(() => {
     if (language !== 'All' && !languages.some((item) => item.name === language)) {
@@ -183,6 +193,7 @@ export function ProjectsPage() {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
     const list = projects.filter((project) => {
+      if (savedOnly && !saved.projects.includes(project.repo)) return false;
       if (category !== 'All' && project.category !== category) return false;
       if (language !== 'All' && project.stats.language !== language) {
         return false;
@@ -233,7 +244,7 @@ export function ProjectsPage() {
           );
       }
     });
-  }, [projects, query, category, language, sort]);
+  }, [projects, query, category, savedOnly, language, sort, saved.projects]);
 
   const selectedProject =
     projects.find((project) => project.repo === selectedRepo) ?? null;
@@ -241,14 +252,17 @@ export function ProjectsPage() {
   const hasFilters =
     query.trim() !== '' ||
     category !== 'All' ||
+    savedOnly ||
     language !== 'All' ||
     sort !== 'pushed';
 
   const shownCount = Math.min(visibleCount, filtered.length);
+  const savedFilterEmpty = savedOnly && savedCount === 0;
 
   function clearFilters() {
     setQuery('');
     setCategory('All');
+    setSavedOnly(false);
     setLanguage('All');
     setSort('pushed');
   }
@@ -479,20 +493,35 @@ export function ProjectsPage() {
               >
                 <button
                   type="button"
-                  className={`pill${category === 'All' ? ' active' : ''}`}
-                  onClick={() => setCategory('All')}
-                  aria-pressed={category === 'All'}
+                  className={`pill${!savedOnly && category === 'All' ? ' active' : ''}`}
+                  onClick={() => {
+                    setSavedOnly(false);
+                    setCategory('All');
+                  }}
+                  aria-pressed={!savedOnly && category === 'All'}
                 >
                   All
                   <span className="pill-count">{projects.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`pill${savedOnly ? ' active' : ''}`}
+                  onClick={() => setSavedOnly(true)}
+                  aria-pressed={savedOnly}
+                >
+                  Saved
+                  <span className="pill-count">{savedCount}</span>
                 </button>
                 {categoryCounts.map((item) => (
                   <button
                     type="button"
                     key={item.category}
-                    className={`pill${category === item.category ? ' active' : ''}`}
-                    onClick={() => setCategory(item.category)}
-                    aria-pressed={category === item.category}
+                    className={`pill${!savedOnly && category === item.category ? ' active' : ''}`}
+                    onClick={() => {
+                      setSavedOnly(false);
+                      setCategory(item.category);
+                    }}
+                    aria-pressed={!savedOnly && category === item.category}
                   >
                     {item.category}
                     <span className="pill-count">{item.count}</span>
@@ -582,15 +611,37 @@ export function ProjectsPage() {
           {filtered.length === 0 ? (
             <div className="empty-state">
               <PixelLeaf cell={7} variant="forest" />
-              <h3>No projects match that search.</h3>
-              <p>Try a broader term or reset the filters.</p>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={clearFilters}
-              >
-                Clear filters
-              </button>
+              <h3>
+                {savedFilterEmpty
+                  ? 'No saved projects yet.'
+                  : savedOnly
+                    ? 'No saved projects match these filters.'
+                    : 'No projects match that search.'}
+              </h3>
+              <p>
+                {savedFilterEmpty
+                  ? 'Use the bookmark button on a project card or its details to save it here and in My Stack.'
+                  : savedOnly
+                    ? 'Try a broader search or browse all projects.'
+                    : 'Try a broader term or reset the filters.'}
+              </p>
+              {savedOnly ? (
+                <Link
+                  to="/"
+                  className="btn btn-ghost btn-sm"
+                  onClick={clearFilters}
+                >
+                  Browse all projects
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={clearFilters}
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
             <>

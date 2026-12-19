@@ -8,10 +8,10 @@ MapleStory and its assets belong to Nexon. MapleStack is not affiliated with or 
 
 | Route | Page | What it does |
 | --- | --- | --- |
-| `/` | Projects | Browse 32 open MapleStory projects. Filter by category, language and search, sort, open detail modals, and optionally refresh GitHub stats in the browser. |
-| `/resources` | Resources | Browse 16 curated resources in 6 categories and track a 5-step launch path in local storage. |
+| `/` | Projects | Browse 32 open MapleStory projects. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals; and optionally refresh GitHub stats in the browser. |
+| `/resources` | Resources | Browse 16 curated resources in 6 categories, bookmark resources, use the Saved filter, and track a 5-step launch path synced to the account or saved in this browser for guests. |
 | `/toplist` | Top list | View ranked servers from the API. Search, filter by era, sort, vote once per server every 24 hours, and follow visit links. |
-| `/account` | Account | Register or sign in, add a server listing, edit owned listings, see hidden status, view 7/30/90-day analytics, and remove custom listings. |
+| `/account` | Account | Register or sign in; see My Stack saved projects, resources and launch progress; add a server listing; edit owned listings; see hidden status; view 7/30/90-day analytics; and remove custom listings. |
 | `/account/confirm` | Email confirmation | Consumes a one-time confirmation link and signs the account in. |
 | `/account/reset` | Password reset | Sets a new password from a one-time reset link and signs the account in. |
 | `/owners`, `/owners/confirm`, `/owners/reset` | Redirects | Redirect to the matching `/account*` path and keep the query string, including `?token=...`. |
@@ -133,7 +133,7 @@ Important production notes:
 │   ├── main.tsx          # React entry and font imports
 │   ├── context/          # AccountContext with shared state and guest merge
 │   ├── pages/            # ProjectsPage, ResourcesPage, TopListPage, AccountPage
-│   ├── components/       # Layout, Modal, ProjectCard, ProjectModal, SubmitServerModal, VoteButton, ThemeToggle, Logo
+│   ├── components/       # Layout, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack
 │   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds
 │   ├── lib/              # API client, formatting, storage, theme
 │   ├── styles/           # Layered CSS (see below)
@@ -161,7 +161,7 @@ Important production notes:
 - **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`.
 - **Resources:** 16 resources and 5 launch steps in `src/data/resources.ts`.
 - **Top list:** 9 starter servers in `src/data/servers.ts`. `openDatabase()` inserts them with `INSERT OR IGNORE`, so they appear in a fresh database. Changes to seed definitions do not update rows that already exist. Staff can hide any listing; hidden listings are left out of the public top list, view tracking, redirects and votes.
-- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add/remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` feeds the Account page and header CTA, including a load-error retry state; the saved/progress UI arrives in Task 6.
+- **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add or remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. The shared `AccountProvider` feeds the header CTA, bookmark buttons, Saved filters, launch progress, Account page My Stack and listing dashboard, including a load-error retry state. Guests save locally in `maplestack.saved.v1` and `maplestack.launchPath.v1`; sign-in and confirmation merge those values and clear the guest keys only after success.
 - **Browser local storage keys:** `maplestack.theme.v1`, `maplestack.repoStats.v1`, `maplestack.launchPath.v1`, `maplestack.saved.v1`.
 - **Theme boot:** `public/theme.js` sets the theme before React loads. `src/lib/theme.ts` uses the same storage key and colors.
 
@@ -191,7 +191,7 @@ Last verified on 2026-12-19:
 - `npm run typecheck` passed.
 - `npm run build` passed.
 - `npm test` passed (12 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, `ADMIN_EMAILS` parsing, account saved items, launch progress and guest merge.
-- Browser checks passed for `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirecting to `/account/confirm?token=bad` and keeping the token, and adding, editing and deleting a listing from My servers. The state-changing browser checks used a temporary database and `APP_ORIGINS` set to the preview origin.
+- Browser checks passed for `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirecting to `/account/confirm?token=bad` and keeping the token, and adding, editing and deleting a listing from My servers. Task 6 browser checks passed for project and resource bookmarks, Saved filters, guest saves and launch progress, the sign-in merge, and My Stack at empty, partial and full lists (1/1/1, 32/16/5 and empty) at 390 px and 1440 px with no horizontal overflow. The checks also covered dark theme, remove buttons and step links to `/resources#step-...`; they used a temporary database and `APP_ORIGINS` set to the preview origin.
 - Production CSP smoke check passed under `npm start`: the response header allows `https://api.github.com`, and the production bundle synced all 32 GitHub repos with 200 responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test also asserts the GitHub API source in `connect-src`.
 
 There are no frontend unit tests, end-to-end tests, lint script or format script.

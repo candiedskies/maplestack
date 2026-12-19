@@ -242,6 +242,14 @@
 }
 
 @media (max-width: 760px) {
+  .stack-panels {
+    grid-template-columns: 1fr;
+  }
+
+  .stack-panel-progress {
+    grid-column: auto;
+  }
+
   .rules-grid {
     grid-template-columns: 1fr;
     gap: 16px;

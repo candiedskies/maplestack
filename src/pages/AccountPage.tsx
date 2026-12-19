@@ -26,6 +26,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { SubmitServerModal } from '../components/SubmitServerModal';
+import { AccountStack } from '../components/account/AccountStack';
 import { useAccount } from '../context/AccountContext';
 import { api, ApiError } from '../lib/api';
 import { formatCompact, formatDate, formatNumber } from '../lib/format';
@@ -669,8 +670,9 @@ export function AccountPage() {
               <span className="highlight">See what works.</span>
             </h1>
             <p className="owners-hero-lede">
-              Add your server to the top list and follow its views, clicks and
-              votes in one place. New listings go live at once.
+              Add your server to the top list, follow its views and keep your
+              saved projects, resources and launch steps in one place. New
+              listings go live at once.
             </p>
             <div className="hero-chips">
               <span className="hero-chip">
@@ -1179,6 +1181,11 @@ export function AccountPage() {
                   </button>
                 </div>
               </div>
+
+              <AccountStack
+                onNotify={showToast}
+                onAuthFailure={handleAuthFailure}
+              />
 
               <section className="owner-section" aria-labelledby="owned-title">
                 <div className="owner-section-head">

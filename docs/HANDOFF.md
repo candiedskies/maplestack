@@ -11,18 +11,20 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Typecheck | Passed (`npm run typecheck`) |
 | Production build | Passed (`npm run build`) |
 | API tests | Passed (`npm test`): 12 tests, 0 failures |
-| Account browser checks | Passed on dev preview with a temporary database and `APP_ORIGINS`: `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirect keeping the token, and add/edit/delete listing from My servers |
+| Account browser checks | Passed on dev preview with a temporary database and `APP_ORIGINS`: `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirect keeping the token, add/edit/delete listing from My servers, and the staff-hidden listing flow |
+| Saved UI browser checks | Passed at 390 px and 1440 px: empty, partial and full saved lists; guest saves, launch progress reload and sign-in merge; My Stack remove and step links; no horizontal overflow; dark theme |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5 are complete and committed on this branch; check `git log --oneline` for the Task 5 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5 and Phase 2 Task 6 are complete and committed on this branch; check `git log --oneline` for the Task 6 commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
 | CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
 | Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress` and `submissions` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 1 Task 5. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 2 Task 6. |
 
 ## What was verified in code review
 
 - Read all server files, all frontend source files, styles, configs, data files and tests.
 - Ran the typecheck, production build and all API tests successfully (12 tests after Task 5).
 - Task 5 review restored the Account page load-error retry state through `AccountContext.error`, separated auth API errors from account-state reload errors, checked confirmation once per token, and fixed hidden-listing edit copy.
+- Task 6 added `BookmarkButton`, Saved filters and empty states on Projects and Resources, `AccountContext` wiring for resource bookmarks and launch progress, and the `AccountStack` My Stack section. Browser checks caught a keydown bug in `BookmarkButton` that blocked `Escape`; the fix keeps click propagation stopped but lets key events reach the modal.
 - Checked counts: 32 projects, 16 resources, 5 launch steps, 9 starter servers.
 - Checked database state after tests: tests use temporary directories and did not touch the local database.
 - Checked the documented env vars against `server/config.ts`. Production requires `APP_SECRET` (>= 32 chars), HTTPS `APP_BASE_URL`, `RESEND_API_KEY`, and `EMAIL_FROM`.
@@ -47,6 +49,16 @@ These were measured in a browser before this docs pass and remain valid for the 
 - **Busy vote button:** while a mocked vote request is pending, the busy vote button has `opacity: 0.62`, `cursor: not-allowed`, `transform: none`; voted buttons keep `opacity: 1`, `cursor: default`.
 - **CSS cleanup neutrality:** re-injecting removed declarations and owner media rules matched the cleaned styles across pages, widths and themes, except known order artifacts for equal-specificity `.server-tag`/`.rank-1 .server-tag` and the `.btn-ghost` regression that was restored.
 - **Auth and account states:** earlier checks covered email confirmation/password reset flows, dashboard error/loading/analytics states, and voted cooldown banners. Task 5 review restored the account load-error retry panel.
+
+## Task 6 browser checks (2026-12-19)
+
+These checks ran on the dev preview with a temporary SQLite database and `APP_ORIGINS` set to the preview origin. The temporary API and database were removed after the checks.
+
+- **Projects bookmarks and Saved filter:** the empty Saved state showed “No saved projects yet.” with the Browse all projects link. Clicking a card bookmark set `aria-pressed="true"` and did not open a modal. The project modal bookmark toggled off and on, and `Escape` closed the modal after the keydown fix. The Saved filter showed the saved project at 1440 px and 390 px.
+- **Resources bookmarks, Saved filter and guest progress:** the empty Saved state showed “No saved resources yet.” with the Browse all resources link. Clicking a resource bookmark kept the page at `/resources` and set `aria-pressed="true"`. Guest progress marked one step done, saved `maplestack.launchPath.v1`, and stayed done after reload.
+- **Guest merge:** after registering and confirming a temporary account, the guest saved project, resource and completed step appeared in `/api/account/state`, My Stack showed 1 project, 1 resource and 1 of 5 steps, and the guest local-storage keys were cleared.
+- **Full and empty lists:** Projects saved all 32 cards, Resources saved all 16 cards, and Account completed all 5 launch steps. My Stack showed 32 projects, 16 resources and 5 of 5 steps with no horizontal overflow at 1440 px (scrollWidth 1425) and 390 px (scrollWidth 375). Remove buttons removed a project and a resource with toasts and matching API counts. Step links used `/resources#step-<id>`. After clearing saved items and progress, My Stack showed both empty states and 0 of 5 steps with no overflow.
+- **Dark theme:** Account at 390 px and Projects at 390 px and 1440 px had no horizontal overflow, and the dark panel and active bookmark colors matched the theme tokens.
 
 ## Export checklist
 
@@ -134,6 +146,8 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [ ] Edit the custom listing with **Edit listing** on `/account` and confirm the changes appear on `/toplist`. Duplicate website edits return `409` and seed edits return `400`.
 - [ ] Delete a custom listing after confirmation with **Remove listing**. Seed listings must not be deletable (`400`). A hidden listing shows **Hidden by staff** on `/account`, and its edit modal says the listing stays hidden.
 - [ ] With `ADMIN_EMAILS` set, use a confirmed staff account to hide and restore a listing and delete a custom listing. Confirm a hidden listing is absent from `/toplist`, view tracking, voting and `/api/go/:id`, and that a normal account gets `403` on `/api/admin/*`.
+- [ ] As a guest, bookmark a project from its card and modal, bookmark a resource, filter both pages by Saved, and mark launch steps on `/resources`. Confirm the Saved empty states link back to browsing and reload keeps guest saves and progress.
+- [ ] Sign in or confirm an account with guest saves and progress. Confirm they appear in `/account` My Stack, guest keys are cleared, remove buttons work, step links open `/resources#step-...`, and the account state matches `/api/account/state`.
 - [ ] While signed in, add and remove saved items through `/api/account/saved/...` and mark/clear launch steps through `/api/account/progress/...`. Confirm `/api/account/state` reflects saved, progress and submissions, `POST /api/account/merge` ignores unknown values, and unknown direct writes return `400`.
 - [ ] Sign out. Confirm `/account` returns to sign in, the header CTA says “Sign in”, old `/owners` URLs redirect to `/account`, and protected API calls return `401`.
 - [ ] Click **Sync GitHub** on `/` and confirm it reports all 32 repos synced with no CSP errors in the console.
@@ -151,7 +165,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 2. State-changing requests through a rewriting proxy
 
 - `POST`/`PUT`/`PATCH`/`DELETE` require an `Origin` header matching `Host` (HTTPS in production) or an origin listed in `APP_ORIGINS`.
-- Through a tunnel or preview proxy that rewrites `Host`, set `APP_ORIGINS` to the public origin. Task 5 browser auth and listing checks passed with the preview origin in `APP_ORIGINS`; preview-origin voting is still unverified.
+- Through a tunnel or preview proxy that rewrites `Host`, set `APP_ORIGINS` to the public origin. Task 5 browser auth and listing checks and Task 6 saved-item/progress checks passed with the preview origin in `APP_ORIGINS`; preview-origin voting is still unverified.
 
 ### 3. Missing test and tooling coverage
 
@@ -172,7 +186,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 6. Smaller cleanup candidates (not required)
 
 - `package.json` still lists `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/dm-sans`, but `src/main.tsx` imports only Fredoka, Nunito, Pixelify Sans and JetBrains Mono.
-- The `/account` page supports auth, My servers, hidden status, edit and delete listings. Saved items and launch progress UI arrive in Task 6; submissions and staff moderation UI arrive in Task 7. Old `/owners*` URLs redirect to `/account*`.
+- The `/account` page supports auth, My Stack (saved projects, resources and launch progress), My servers, hidden status, edit and delete listings. Submissions and staff moderation UI arrive in Task 7; account settings arrive in Task 8. Old `/owners*` URLs redirect to `/account*`.
 - `.env` loading is manual. If adding `--env-file` or dotenv support, keep production fail-fast validation and do not commit secrets.
 
 ## Where to look next

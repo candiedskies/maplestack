@@ -198,10 +198,10 @@ Delete:
 
 ### Task 6: Saved filters, My Stack and launch progress UI
 - **Files:** `src/components/BookmarkButton.tsx`, `src/components/ProjectCard.tsx`, `src/components/ProjectModal.tsx`, `src/pages/ProjectsPage.tsx`, `src/pages/ResourcesPage.tsx`, `src/pages/AccountPage.tsx`, `src/components/account/AccountStack.tsx`, styles.
-- [ ] Add a bookmark button to project cards, project modal and resource cards. It must have an accessible label, `aria-pressed`, and must not trigger card/modal open.
-- [ ] Add a Saved filter to Projects (alongside category filters or toolbar) and to Resources, showing an empty state with a link back to browsing.
-- [ ] On `/account`, My Stack lists saved projects and resources with remove buttons and links to open them. Show launch progress with completed count and step checkboxes linked to `/resources`.
-- [ ] Check: browser checks at 390 px and 1440 px for empty, partial and full saved lists; no horizontal overflow.
+- [x] Add a bookmark button to project cards, project modal and resource cards. It must have an accessible label, `aria-pressed`, and must not trigger card/modal open.
+- [x] Add a Saved filter to Projects (alongside category filters or toolbar) and to Resources, showing an empty state with a link back to browsing.
+- [x] On `/account`, My Stack lists saved projects and resources with remove buttons and links to open them. Show launch progress with completed count and step checkboxes linked to `/resources`.
+- [x] Check: browser checks at 390 px and 1440 px for empty, partial and full saved lists; no horizontal overflow.
 
 ### Task 7: Project and resource submissions
 - **Files:** `server/db.ts`, `server/validation.ts`, `server/app.ts`, `server/api.test.ts`, `src/types.ts`, `src/lib/api.ts`, `src/components/SubmissionModal.tsx`, `src/pages/ProjectsPage.tsx`, `src/pages/ResourcesPage.tsx`, `src/pages/AccountPage.tsx`, `src/components/account/AccountSubmissions.tsx`, `src/components/account/AccountModeration.tsx`.

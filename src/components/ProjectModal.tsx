@@ -14,6 +14,7 @@ import {
   statusHint,
 } from '../lib/format';
 import type { Project } from '../types';
+import { BookmarkButton } from './BookmarkButton';
 import { Modal } from './Modal';
 
 interface ProjectModalProps {
@@ -122,6 +123,12 @@ export function ProjectModal({
         </section>
 
         <div className="modal-actions">
+          <BookmarkButton
+            kind="project"
+            id={project.repo}
+            label={project.name}
+            showLabel
+          />
           <a
             className="btn btn-primary"
             href={repoUrl}

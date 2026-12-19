@@ -6,6 +6,7 @@ import {
   BookOpen,
   Check,
   Compass,
+  Loader2,
   MessagesSquare,
   MonitorSmartphone,
   RotateCcw,
@@ -13,18 +14,19 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { BookmarkButton } from '../components/BookmarkButton';
 import { PixelLeaf } from '../components/Logo';
+import { useAccount } from '../context/AccountContext';
 import {
   LAUNCH_STEPS,
   RESOURCES,
   RESOURCE_CATEGORIES,
   RESOURCE_CATEGORY_KEY,
 } from '../data/resources';
-import { loadJson, saveJson } from '../lib/storage';
+import { ApiError } from '../lib/api';
 import type { ResourceCategory } from '../types';
 
-const PATH_STORAGE_KEY = 'maplestack.launchPath.v1';
-type ResourceFilter = 'All' | ResourceCategory;
+type ResourceFilter = 'All' | 'Saved' | ResourceCategory;
 
 const CATEGORY_ICONS: Record<ResourceCategory, LucideIcon> = {
   'Start here': Compass,
@@ -35,20 +37,19 @@ const CATEGORY_ICONS: Record<ResourceCategory, LucideIcon> = {
   Reference: BookOpen,
 };
 
-function readDoneSteps(): string[] {
-  const saved = loadJson<unknown>(PATH_STORAGE_KEY, []);
-  if (!Array.isArray(saved)) return [];
-  return saved.filter((item): item is string => typeof item === 'string');
-}
-
 export function ResourcesPage() {
+  const { user, saved, progress: doneSteps, setStep, clearStep } =
+    useAccount();
   const [category, setCategory] = useState<ResourceFilter>('All');
-  const [doneSteps, setDoneSteps] = useState<string[]>(readDoneSteps);
+  const [busyStep, setBusyStep] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [stepError, setStepError] = useState<string | null>(null);
 
   const doneCount = LAUNCH_STEPS.filter((step) =>
     doneSteps.includes(step.id),
   ).length;
   const progress = Math.round((doneCount / LAUNCH_STEPS.length) * 100);
+  const busy = busyStep !== null || resetting;
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -58,22 +59,58 @@ export function ResourcesPage() {
     return counts;
   }, []);
 
+  const savedResources = useMemo(
+    () => RESOURCES.filter((resource) => saved.resources.includes(resource.id)),
+    [saved.resources],
+  );
+
   const filteredResources =
     category === 'All'
       ? RESOURCES
-      : RESOURCES.filter((resource) => resource.category === category);
+      : category === 'Saved'
+        ? savedResources
+        : RESOURCES.filter((resource) => resource.category === category);
 
-  function toggleStep(id: string) {
-    const next = doneSteps.includes(id)
-      ? doneSteps.filter((item) => item !== id)
-      : [...doneSteps, id];
-    setDoneSteps(next);
-    saveJson(PATH_STORAGE_KEY, next);
+  async function toggleStep(id: string) {
+    if (busy) return;
+    setBusyStep(id);
+    setStepError(null);
+    try {
+      if (doneSteps.includes(id)) {
+        await clearStep(id);
+      } else {
+        await setStep(id);
+      }
+    } catch (err) {
+      setStepError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not update launch progress. Try again.',
+      );
+    } finally {
+      setBusyStep(null);
+    }
   }
 
-  function resetSteps() {
-    setDoneSteps([]);
-    saveJson(PATH_STORAGE_KEY, []);
+  async function resetSteps() {
+    if (busy || doneCount === 0) return;
+    setResetting(true);
+    setStepError(null);
+    try {
+      for (const step of LAUNCH_STEPS) {
+        if (doneSteps.includes(step.id)) {
+          await clearStep(step.id);
+        }
+      }
+    } catch (err) {
+      setStepError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not reset launch progress. Try again.',
+      );
+    } finally {
+      setResetting(false);
+    }
   }
 
   return (
@@ -123,8 +160,10 @@ export function ResourcesPage() {
               <span className="path-eyebrow">Quest log</span>
               <h2 id="launch-path-title">From clone to community.</h2>
               <p className="path-intro">
-                Five steps to launch your world. Progress is saved in this
-                browser.
+                Five steps to launch your world.{' '}
+                {user
+                  ? 'Progress is saved to your account.'
+                  : 'Progress is saved in this browser. Sign in to sync it.'}
               </p>
 
               <div
@@ -148,17 +187,26 @@ export function ResourcesPage() {
                   const done = doneSteps.includes(step.id);
                   return (
                     <li
+                      id={`step-${step.id}`}
                       className={`path-step${done ? ' done' : ''}`}
                       key={step.id}
                     >
                       <button
                         type="button"
                         className={`step-check${done ? ' done' : ''}`}
-                        onClick={() => toggleStep(step.id)}
+                        onClick={() => void toggleStep(step.id)}
                         aria-pressed={done}
                         aria-label={`${done ? 'Mark as not done' : 'Mark as done'}: ${step.title}`}
+                        aria-disabled={busy ? 'true' : undefined}
+                        aria-busy={busyStep === step.id ? 'true' : undefined}
                       >
-                        {done ? (
+                        {busyStep === step.id ? (
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : done ? (
                           <Check size={14} strokeWidth={3} aria-hidden="true" />
                         ) : null}
                       </button>
@@ -209,14 +257,24 @@ export function ResourcesPage() {
                 })}
               </ol>
 
+              {stepError ? (
+                <p className="path-error" role="alert">
+                  {stepError}
+                </p>
+              ) : null}
+
               <button
                 type="button"
                 className="path-reset"
-                onClick={resetSteps}
-                disabled={doneCount === 0}
+                onClick={() => void resetSteps()}
+                disabled={doneCount === 0 || busy}
               >
-                <RotateCcw size={13} aria-hidden="true" />
-                Reset progress
+                {resetting ? (
+                  <Loader2 size={13} className="spin" aria-hidden="true" />
+                ) : (
+                  <RotateCcw size={13} aria-hidden="true" />
+                )}
+                {resetting ? 'Clearing progress…' : 'Reset progress'}
               </button>
             </aside>
 
@@ -245,6 +303,15 @@ export function ResourcesPage() {
                   All
                   <span className="pill-count">{RESOURCES.length}</span>
                 </button>
+                <button
+                  type="button"
+                  className={`pill${category === 'Saved' ? ' active' : ''}`}
+                  onClick={() => setCategory('Saved')}
+                  aria-pressed={category === 'Saved'}
+                >
+                  Saved
+                  <span className="pill-count">{savedResources.length}</span>
+                </button>
                 {RESOURCE_CATEGORIES.map((item) => (
                   <button
                     type="button"
@@ -259,46 +326,77 @@ export function ResourcesPage() {
                 ))}
               </div>
 
-              <div className="resource-grid">
-                {filteredResources.map((resource) => {
-                  const categoryKey =
-                    RESOURCE_CATEGORY_KEY[resource.category];
-                  const Icon = CATEGORY_ICONS[resource.category];
-                  return (
-                    <a
-                      key={resource.id}
-                      className="resource-card"
-                      href={resource.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <div className="resource-top">
-                        <span className={`resource-icon icon-${categoryKey}`}>
-                          <Icon size={18} aria-hidden="true" />
-                        </span>
-                        <span className="resource-type">{resource.type}</span>
-                      </div>
-                      <h3>{resource.title}</h3>
-                      <div className="resource-provider">
-                        {resource.provider} <span aria-hidden="true">·</span>{' '}
-                        {resource.category}
-                      </div>
-                      <p>{resource.description}</p>
-                      <div className="resource-tags">
-                        {resource.tags.map((tag) => (
-                          <span className="tag" key={tag}>
-                            {tag}
+              {filteredResources.length === 0 ? (
+                <div className="empty-state resources-empty">
+                  <PixelLeaf cell={7} variant="forest" />
+                  <h3>No saved resources yet.</h3>
+                  <p>
+                    Use the bookmark button on a resource card to save it here
+                    and in My Stack.
+                  </p>
+                  <Link
+                    to="/resources"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setCategory('All')}
+                  >
+                    Browse all resources
+                  </Link>
+                </div>
+              ) : (
+                <div className="resource-grid">
+                  {filteredResources.map((resource) => {
+                    const categoryKey =
+                      RESOURCE_CATEGORY_KEY[resource.category];
+                    const Icon = CATEGORY_ICONS[resource.category];
+                    return (
+                      <article className="resource-card" key={resource.id}>
+                        <div className="resource-top">
+                          <span
+                            className={`resource-icon icon-${categoryKey}`}
+                          >
+                            <Icon size={18} aria-hidden="true" />
                           </span>
-                        ))}
-                      </div>
-                      <div className="resource-open">
-                        <span>Open resource</span>
-                        <ArrowUpRight size={15} aria-hidden="true" />
-                      </div>
-                    </a>
-                  );
-                })}
-              </div>
+                          <div className="resource-top-actions">
+                            <span className="resource-type">
+                              {resource.type}
+                            </span>
+                            <BookmarkButton
+                              kind="resource"
+                              id={resource.id}
+                              label={resource.title}
+                            />
+                          </div>
+                        </div>
+                        <a
+                          className="resource-body"
+                          href={resource.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <h3>{resource.title}</h3>
+                          <div className="resource-provider">
+                            {resource.provider}{' '}
+                            <span aria-hidden="true">·</span>{' '}
+                            {resource.category}
+                          </div>
+                          <p>{resource.description}</p>
+                          <div className="resource-tags">
+                            {resource.tags.map((tag) => (
+                              <span className="tag" key={tag}>
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="resource-open">
+                            <span>Open resource</span>
+                            <ArrowUpRight size={15} aria-hidden="true" />
+                          </div>
+                        </a>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

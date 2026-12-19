@@ -1,5 +1,6 @@
 import { ArrowUpRight, Clock, GitFork, Star } from 'lucide-react';
 import { CATEGORY_KEY, STATUS_LABEL } from '../data/projects';
+import { BookmarkButton } from './BookmarkButton';
 import {
   formatDate,
   formatLicense,
@@ -32,6 +33,7 @@ export function ProjectCard({
       aria-label={`Open details for ${project.name}`}
       onClick={() => onOpen(project)}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           onOpen(project);
@@ -40,13 +42,20 @@ export function ProjectCard({
     >
       <div className="project-top">
         <span className={`cat-chip cat-${categoryKey}`}>{project.category}</span>
-        <span
-          className={`status-pill status-${status}`}
-          title={statusHint(status)}
-        >
-          <i className="status-dot" aria-hidden="true" />
-          {STATUS_LABEL[status]}
-        </span>
+        <div className="project-top-right">
+          <span
+            className={`status-pill status-${status}`}
+            title={statusHint(status)}
+          >
+            <i className="status-dot" aria-hidden="true" />
+            {STATUS_LABEL[status]}
+          </span>
+          <BookmarkButton
+            kind="project"
+            id={project.repo}
+            label={project.name}
+          />
+        </div>
       </div>
 
       <h3 className="project-name">{project.name}</h3>
