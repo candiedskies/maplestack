@@ -9,11 +9,16 @@ import { PROJECTS } from '../src/data/projects.ts';
 import { LAUNCH_STEPS, RESOURCES } from '../src/data/resources.ts';
 import { VOTE_COOLDOWN_MS, coverForName } from '../src/data/servers.ts';
 import { toHttpUrl } from '../src/lib/format.ts';
+import {
+  normalizeGitHubRepo,
+  normalizeResourceUrl,
+} from '../src/lib/submissions.ts';
 import type {
   AccountState,
   AccountSubmission,
   AnalyticsDay,
   AnalyticsResponse,
+  ModerationSubmission,
 } from '../src/types.ts';
 import { isAdminEmail, type AppConfig } from './config.ts';
 import {
@@ -37,6 +42,8 @@ import {
   mergeAccountSchema,
   registerSchema,
   resetPasswordSchema,
+  reviewSubmissionSchema,
+  submissionSchema,
   visibilitySchema,
 } from './validation.ts';
 import { createMailer, type EmailMessage, type Mailer } from './email.ts';
@@ -94,9 +101,27 @@ interface SubmissionRow {
   reviewed_at: number | null;
 }
 
+interface ModerationSubmissionRow extends SubmissionRow {
+  user_email: string;
+}
+
 const PROJECT_KEYS = new Set(PROJECTS.map((project) => project.repo));
+const PROJECT_KEYS_LOWER = new Set(
+  PROJECTS.map((project) => project.repo.toLowerCase()),
+);
 const RESOURCE_KEYS = new Set(RESOURCES.map((resource) => resource.id));
+const RESOURCE_URL_KEYS = new Set(
+  RESOURCES.map((resource) => normalizeResourceUrl(resource.url)?.key).filter(
+    (key): key is string => Boolean(key),
+  ),
+);
 const STEP_KEYS = new Set(LAUNCH_STEPS.map((step) => step.id));
+const SUBMISSION_PENDING_CAP = 10;
+const MODERATION_SUBMISSION_SELECT = `
+  SELECT s.id, s.kind, s.target_key, s.payload, s.status, s.staff_note,
+    s.created_at, s.reviewed_at, u.email AS user_email
+  FROM submissions s
+  JOIN users u ON u.id = s.user_id`;
 
 function newAuthToken(): string {
   return randomBytes(32).toString('base64url');
@@ -140,6 +165,28 @@ function parseSubmissionPayload(raw: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+function rowToAccountSubmission(row: SubmissionRow): AccountSubmission {
+  return {
+    id: row.id,
+    kind: row.kind,
+    targetKey: row.target_key,
+    payload: parseSubmissionPayload(row.payload),
+    status: row.status,
+    staffNote: row.staff_note,
+    createdAt: new Date(Number(row.created_at)).toISOString(),
+    reviewedAt:
+      row.reviewed_at === null
+        ? null
+        : new Date(Number(row.reviewed_at)).toISOString(),
+  };
+}
+
+function rowToModerationSubmission(
+  row: ModerationSubmissionRow,
+): ModerationSubmission {
+  return { ...rowToAccountSubmission(row), userEmail: row.user_email };
 }
 
 function decodeRouteParam(value: string): string {
@@ -1096,19 +1143,7 @@ export function createApp(
         'SELECT id, kind, target_key, payload, status, staff_note, created_at, reviewed_at FROM submissions WHERE user_id = ? ORDER BY created_at DESC, id DESC',
       )
       .all(user.id) as unknown as SubmissionRow[];
-    const submissions: AccountSubmission[] = submissionRows.map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      targetKey: row.target_key,
-      payload: parseSubmissionPayload(row.payload),
-      status: row.status,
-      staffNote: row.staff_note,
-      createdAt: new Date(Number(row.created_at)).toISOString(),
-      reviewedAt:
-        row.reviewed_at === null
-          ? null
-          : new Date(Number(row.reviewed_at)).toISOString(),
-    }));
+    const submissions = submissionRows.map(rowToAccountSubmission);
 
     return {
       user: {
@@ -1155,6 +1190,111 @@ export function createApp(
     });
 
     return c.json(accountState(user));
+  });
+
+  account.post('/submissions', async (c) => {
+    const user = c.get('user');
+    const ipHash = security.getIpHash(c);
+    const ipLimit = security.rateLimit(`submission:${ipHash}`, 10, HOUR_MS);
+    if (!ipLimit.allowed) {
+      return rateLimited(c, ipLimit, 'Too many submission attempts.');
+    }
+    const userLimit = security.rateLimit(
+      `submission-user:${user.id}`,
+      10,
+      HOUR_MS,
+    );
+    if (!userLimit.allowed) {
+      return rateLimited(c, userLimit, 'Too many submission attempts.');
+    }
+
+    const body = await readJson(c, submissionSchema);
+    if (!body.ok) return body.response;
+    const data = body.data;
+
+    let targetKey: string;
+    let payload: Record<string, unknown>;
+    if (data.kind === 'project') {
+      const normalized = normalizeGitHubRepo(data.repo);
+      if (!normalized) {
+        return c.json(
+          {
+            error:
+              'Enter a GitHub repository as owner/name or a GitHub URL.',
+          },
+          400,
+        );
+      }
+      if (PROJECT_KEYS_LOWER.has(normalized.key)) {
+        return c.json({ error: 'This project is already in the catalog.' }, 409);
+      }
+      targetKey = normalized.key;
+      payload = {
+        name: data.name,
+        repo: normalized.repo,
+        category: data.category,
+        summary: data.summary,
+        ...(data.notes ? { notes: data.notes } : {}),
+      };
+    } else {
+      const normalized = normalizeResourceUrl(data.url);
+      if (!normalized) {
+        return c.json(
+          { error: 'Enter a web address, like https://example.com.' },
+          400,
+        );
+      }
+      if (RESOURCE_URL_KEYS.has(normalized.key)) {
+        return c.json(
+          { error: 'This resource is already in the catalog.' },
+          409,
+        );
+      }
+      targetKey = normalized.key;
+      payload = {
+        title: data.title,
+        url: normalized.url,
+        category: data.category,
+        description: data.description,
+        ...(data.notes ? { notes: data.notes } : {}),
+      };
+    }
+
+    const id = randomBytes(12).toString('hex');
+    const now = Date.now();
+    let failure: string | null = null;
+    withTransaction(db, () => {
+      const pending = db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM submissions WHERE user_id = ? AND status = 'pending'",
+        )
+        .get(user.id) as { count: number };
+      if (Number(pending.count) >= SUBMISSION_PENDING_CAP) {
+        failure = `You already have ${SUBMISSION_PENDING_CAP} suggestions waiting for review.`;
+        return;
+      }
+      const duplicate = db
+        .prepare(
+          "SELECT id FROM submissions WHERE kind = ? AND target_key = ? AND status = 'pending'",
+        )
+        .get(data.kind, targetKey);
+      if (duplicate) {
+        failure = `A suggestion for this ${data.kind} is already waiting for review.`;
+        return;
+      }
+      db.prepare(
+        "INSERT INTO submissions (id, user_id, kind, target_key, payload, status, staff_note, created_at, reviewed_at, reviewed_by) VALUES (?, ?, ?, ?, ?, 'pending', NULL, ?, NULL, NULL)",
+      ).run(id, user.id, data.kind, targetKey, JSON.stringify(payload), now);
+    });
+
+    if (failure) return c.json({ error: failure }, 409);
+    const row = db
+      .prepare(
+        'SELECT id, kind, target_key, payload, status, staff_note, created_at, reviewed_at FROM submissions WHERE id = ?',
+      )
+      .get(id) as unknown as SubmissionRow | undefined;
+    if (!row) throw new Error('Submission was not created.');
+    return c.json(rowToAccountSubmission(row), 201);
   });
 
   account.put('/saved/:kind/:id', (c) => {
@@ -1367,6 +1507,61 @@ export function createApp(
 
   const admin = new Hono<AppEnv>();
   admin.use('*', requireAdmin);
+
+  admin.get('/submissions', (c) => {
+    const status = c.req.query('status');
+    if (
+      status !== undefined &&
+      status !== 'pending' &&
+      status !== 'approved' &&
+      status !== 'rejected'
+    ) {
+      return c.json({ error: 'Choose pending, approved or rejected.' }, 400);
+    }
+    const rows = (
+      status
+        ? db
+            .prepare(
+              `${MODERATION_SUBMISSION_SELECT} WHERE s.status = ? ORDER BY s.created_at DESC, s.id DESC`,
+            )
+            .all(status)
+        : db
+            .prepare(
+              `${MODERATION_SUBMISSION_SELECT} ORDER BY s.created_at DESC, s.id DESC`,
+            )
+            .all()
+    ) as unknown as ModerationSubmissionRow[];
+    return c.json({ submissions: rows.map(rowToModerationSubmission) });
+  });
+
+  admin.patch('/submissions/:id', async (c) => {
+    const id = c.req.param('id');
+    const existing = db
+      .prepare('SELECT id FROM submissions WHERE id = ?')
+      .get(id) as { id: string } | undefined;
+    if (!existing) return c.json({ error: 'Suggestion not found.' }, 404);
+    const body = await readJson(c, reviewSubmissionSchema);
+    if (!body.ok) return body.response;
+    const now = Date.now();
+    const note = body.data.staffNote ? body.data.staffNote : null;
+    db.prepare(
+      'UPDATE submissions SET status = ?, staff_note = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?',
+    ).run(body.data.status, note, now, c.get('user').id, id);
+    const row = db
+      .prepare(`${MODERATION_SUBMISSION_SELECT} WHERE s.id = ?`)
+      .get(id) as unknown as ModerationSubmissionRow | undefined;
+    if (!row) throw new Error('Suggestion was not updated.');
+    return c.json(rowToModerationSubmission(row));
+  });
+
+  admin.get('/servers', (c) => {
+    const rows = db
+      .prepare(
+        'SELECT * FROM servers ORDER BY sort_order ASC, created_at ASC',
+      )
+      .all() as unknown as ServerRow[];
+    return c.json({ servers: rows.map(rowToAccountServer) });
+  });
 
   admin.patch('/servers/:id/visibility', async (c) => {
     const server = findServer(c.req.param('id'));

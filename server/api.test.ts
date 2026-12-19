@@ -187,6 +187,18 @@ interface AnalyticsShape {
   series: { day: string; views: number; clicks: number; votes: number }[];
 }
 
+interface ModerationSubmissionShape {
+  id: string;
+  kind: string;
+  targetKey: string;
+  payload: Record<string, unknown>;
+  status: string;
+  staffNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+  userEmail: string;
+}
+
 function listingDraft(index = 1) {
   return {
     name: `Maple Test ${index}`,
@@ -1310,6 +1322,405 @@ test('staff moderation: hide, restore and delete listings', async () => {
     assert.equal(
       (await admin.request(`/api/admin/servers/${customServer.id}`, {
         method: 'DELETE',
+      })).status,
+      404,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test('project and resource submissions with staff moderation', async () => {
+  const { app, db, sent, cleanup } = setupApp({
+    adminEmails: ['admin@example.com'],
+  });
+  try {
+    const admin = createClient(app, BASE, '198.51.100.130');
+    await registerConfirmed(
+      admin,
+      sent,
+      'admin@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.131',
+    );
+    const owner = createClient(app, BASE, '198.51.100.132');
+    await registerConfirmed(
+      owner,
+      sent,
+      'suggest@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.133',
+    );
+    const other = createClient(app, BASE, '198.51.100.134');
+    await registerConfirmed(
+      other,
+      sent,
+      'other-suggest@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.135',
+    );
+    const anonymous = createClient(app, BASE, '198.51.100.136');
+
+    const projectDraft = {
+      kind: 'project' as const,
+      name: 'Maple New Tool',
+      repo: 'https://github.com/Acme/Maple-Tool.git',
+      category: 'Developer tool',
+      summary: 'A useful new tool for MapleStory server developers.',
+      notes: 'Please review this project.',
+    };
+    const resourceDraft = {
+      kind: 'resource' as const,
+      title: 'Example Maple Guide',
+      url: 'example.com/guide',
+      category: 'Start here',
+      description: 'A helpful guide for new MapleStory server builders.',
+      notes: 'Includes setup notes.',
+    };
+
+    assert.equal(
+      (
+        await anonymous.request('/api/account/submissions', {
+          method: 'POST',
+          body: projectDraft,
+        })
+      ).status,
+      401,
+    );
+    assert.equal((await anonymous.request('/api/admin/submissions')).status, 401);
+    assert.equal(
+      (await anonymous.request('/api/admin/submissions/sub-1', {
+        method: 'PATCH',
+        body: { status: 'approved' },
+      })).status,
+      401,
+    );
+    assert.equal((await anonymous.request('/api/admin/servers')).status, 401);
+
+    // Validation rejects bad fields, URLs and categories.
+    const validator = createClient(app, BASE, '198.51.100.137');
+    await registerConfirmed(
+      validator,
+      sent,
+      'submission-validator@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.138',
+    );
+    const invalidDrafts: unknown[] = [
+      { ...projectDraft, name: 'A' },
+      { ...projectDraft, repo: 'https://gitlab.com/acme/tool' },
+      { ...projectDraft, repo: 'acme/tool/extra' },
+      { ...projectDraft, category: 'Unknown category' },
+      { ...projectDraft, summary: 'Too short' },
+      { ...resourceDraft, url: 'javascript:alert(1)' },
+      { ...resourceDraft, category: 'Unknown category' },
+      { ...resourceDraft, description: 'Too short' },
+      { ...resourceDraft, notes: 'x'.repeat(501) },
+    ];
+    for (const draft of invalidDrafts) {
+      const response = await validator.request('/api/account/submissions', {
+        method: 'POST',
+        body: draft,
+      });
+      assert.equal(response.status, 400, JSON.stringify(draft));
+    }
+
+    // Existing catalog targets are rejected for projects and resources.
+    const existingProject = await owner.request('/api/account/submissions', {
+      method: 'POST',
+      body: { ...projectDraft, repo: 'https://github.com/P0nk/Cosmic' },
+    });
+    assert.equal(existingProject.status, 409);
+    assert.match(
+      (await readJson<{ error: string }>(existingProject)).error,
+      /already in the catalog/,
+    );
+    const existingResource = await owner.request('/api/account/submissions', {
+      method: 'POST',
+      body: {
+        ...resourceDraft,
+        url: 'https://github.com/P0nk/Cosmic/tree/master/handbook',
+      },
+    });
+    assert.equal(existingResource.status, 409);
+    assert.match(
+      (await readJson<{ error: string }>(existingResource)).error,
+      /already in the catalog/,
+    );
+
+    // A GitHub URL normalizes to owner/name, and an open target blocks duplicates.
+    const createdProject = await owner.request('/api/account/submissions', {
+      method: 'POST',
+      body: projectDraft,
+    });
+    assert.equal(createdProject.status, 201);
+    const projectSubmission = await readJson<AccountStateShape['submissions'][number]>(
+      createdProject,
+    );
+    assert.equal(projectSubmission.kind, 'project');
+    assert.equal(projectSubmission.targetKey, 'acme/maple-tool');
+    assert.deepEqual(projectSubmission.payload, {
+      name: 'Maple New Tool',
+      repo: 'Acme/Maple-Tool',
+      category: 'Developer tool',
+      summary: 'A useful new tool for MapleStory server developers.',
+      notes: 'Please review this project.',
+    });
+    assert.equal(projectSubmission.status, 'pending');
+    assert.equal(projectSubmission.staffNote, null);
+    assert.equal(projectSubmission.reviewedAt, null);
+
+    const duplicateProject = await other.request('/api/account/submissions', {
+      method: 'POST',
+      body: { ...projectDraft, repo: 'acme/maple-tool' },
+    });
+    assert.equal(duplicateProject.status, 409);
+    assert.match(
+      (await readJson<{ error: string }>(duplicateProject)).error,
+      /already waiting for review/,
+    );
+
+    const createdResource = await owner.request('/api/account/submissions', {
+      method: 'POST',
+      body: resourceDraft,
+    });
+    assert.equal(createdResource.status, 201);
+    const resourceSubmission = await readJson<AccountStateShape['submissions'][number]>(
+      createdResource,
+    );
+    assert.equal(resourceSubmission.kind, 'resource');
+    assert.equal(resourceSubmission.targetKey, 'https://example.com/guide');
+    assert.deepEqual(resourceSubmission.payload, {
+      title: 'Example Maple Guide',
+      url: 'https://example.com/guide',
+      category: 'Start here',
+      description: 'A helpful guide for new MapleStory server builders.',
+      notes: 'Includes setup notes.',
+    });
+
+    // Each account can have at most 10 pending suggestions.
+    const capped = createClient(app, BASE, '198.51.100.139');
+    await registerConfirmed(
+      capped,
+      sent,
+      'submission-capped@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.140',
+    );
+    const cappedUser = db
+      .prepare('SELECT id FROM users WHERE email = ?')
+      .get('submission-capped@example.com') as { id: string };
+    const seedSubmission = db.prepare(
+      `INSERT INTO submissions (
+        id, user_id, kind, target_key, payload, status, staff_note,
+        created_at, reviewed_at, reviewed_by
+      ) VALUES (?, ?, 'project', ?, ?, 'pending', NULL, ?, NULL, NULL)`,
+    );
+    for (let index = 1; index <= 10; index += 1) {
+      seedSubmission.run(
+        `cap-${index}`,
+        cappedUser.id,
+        `cap-org/repo-${index}`,
+        JSON.stringify({ name: `Capped ${index}` }),
+        Date.now() + index,
+      );
+    }
+    const cappedPost = await capped.request('/api/account/submissions', {
+      method: 'POST',
+      body: { ...projectDraft, repo: 'Cap-Org/Repo-New' },
+    });
+    assert.equal(cappedPost.status, 409);
+    assert.match(
+      (await readJson<{ error: string }>(cappedPost)).error,
+      /10 suggestions waiting for review/,
+    );
+
+    // Submission creation is limited to 10 per hour per account.
+    const limited = createClient(app, BASE, '198.51.100.141');
+    await registerConfirmed(
+      limited,
+      sent,
+      'submission-limited@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.142',
+    );
+    for (let index = 1; index <= 10; index += 1) {
+      const response = await limited.request('/api/account/submissions', {
+        method: 'POST',
+        body: {
+          ...projectDraft,
+          name: `Limited Project ${index}`,
+          repo: `Limited-Org/Project-${index}`,
+        },
+      });
+      assert.equal(response.status, 201);
+    }
+    const limitedPost = await limited.request('/api/account/submissions', {
+      method: 'POST',
+      body: { ...projectDraft, repo: 'Limited-Org/Project-11' },
+    });
+    assert.equal(limitedPost.status, 429);
+    assert.ok(Number(limitedPost.headers.get('retry-after')) > 0);
+    assert.match(
+      (await readJson<{ error: string }>(limitedPost)).error,
+      /Too many submission attempts\. Try again in/,
+    );
+
+    // Owners see only their own suggestions; staff routes reject normal accounts.
+    const ownerState = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
+    );
+    assert.equal(ownerState.submissions.length, 2);
+    assert.ok(
+      ownerState.submissions.every((submission) => submission.status === 'pending'),
+    );
+    const otherState = await readJson<AccountStateShape>(
+      await other.request('/api/account/state'),
+    );
+    assert.deepEqual(otherState.submissions, []);
+    assert.equal((await other.request('/api/admin/submissions')).status, 403);
+    assert.equal(
+      (await other.request(`/api/admin/submissions/${projectSubmission.id}`, {
+        method: 'PATCH',
+        body: { status: 'approved' },
+      })).status,
+      403,
+    );
+    assert.equal((await other.request('/api/admin/servers')).status, 403);
+
+    const pendingList = await admin.request('/api/admin/submissions?status=pending');
+    assert.equal(pendingList.status, 200);
+    const pendingBody = await readJson<{ submissions: ModerationSubmissionShape[] }>(
+      pendingList,
+    );
+    const pendingProject = pendingBody.submissions.find(
+      (submission) => submission.id === projectSubmission.id,
+    );
+    assert.ok(pendingProject);
+    assert.equal(pendingProject.userEmail, 'suggest@example.com');
+    assert.ok(
+      pendingBody.submissions.some(
+        (submission) => submission.id === resourceSubmission.id,
+      ),
+    );
+    assert.equal(
+      (
+        await admin.request('/api/admin/submissions?status=unknown')
+      ).status,
+      400,
+    );
+
+    // Staff approve the project with a note and reject the resource without one.
+    assert.equal(
+      (await admin.request(`/api/admin/submissions/${projectSubmission.id}`, {
+        method: 'PATCH',
+        body: { status: 'pending' },
+      })).status,
+      400,
+    );
+    const approved = await admin.request(
+      `/api/admin/submissions/${projectSubmission.id}`,
+      {
+        method: 'PATCH',
+        body: { status: 'approved', staffNote: 'Great addition.' },
+      },
+    );
+    assert.equal(approved.status, 200);
+    const approvedBody = await readJson<ModerationSubmissionShape>(approved);
+    assert.equal(approvedBody.status, 'approved');
+    assert.equal(approvedBody.staffNote, 'Great addition.');
+    assert.ok(approvedBody.reviewedAt);
+    assert.equal(approvedBody.userEmail, 'suggest@example.com');
+
+    const rejected = await admin.request(
+      `/api/admin/submissions/${resourceSubmission.id}`,
+      { method: 'PATCH', body: { status: 'rejected' } },
+    );
+    assert.equal(rejected.status, 200);
+    const rejectedBody = await readJson<ModerationSubmissionShape>(rejected);
+    assert.equal(rejectedBody.status, 'rejected');
+    assert.equal(rejectedBody.staffNote, null);
+    assert.ok(rejectedBody.reviewedAt);
+
+    const reviewedOwnerState = await readJson<AccountStateShape>(
+      await owner.request('/api/account/state'),
+    );
+    const reviewedProject = reviewedOwnerState.submissions.find(
+      (submission) => submission.id === projectSubmission.id,
+    );
+    const reviewedResource = reviewedOwnerState.submissions.find(
+      (submission) => submission.id === resourceSubmission.id,
+    );
+    assert.equal(reviewedProject?.status, 'approved');
+    assert.equal(reviewedProject?.staffNote, 'Great addition.');
+    assert.equal(reviewedResource?.status, 'rejected');
+    assert.equal(reviewedResource?.staffNote, null);
+
+    const pendingAfterReview = await readJson<{
+      submissions: ModerationSubmissionShape[];
+    }>(await admin.request('/api/admin/submissions?status=pending'));
+    assert.ok(
+      !pendingAfterReview.submissions.some(
+        (submission) =>
+          submission.id === projectSubmission.id ||
+          submission.id === resourceSubmission.id,
+      ),
+    );
+    const approvedList = await readJson<{
+      submissions: ModerationSubmissionShape[];
+    }>(await admin.request('/api/admin/submissions?status=approved'));
+    assert.ok(
+      approvedList.submissions.some(
+        (submission) => submission.id === projectSubmission.id,
+      ),
+    );
+    const rejectedList = await readJson<{
+      submissions: ModerationSubmissionShape[];
+    }>(await admin.request('/api/admin/submissions?status=rejected'));
+    assert.ok(
+      rejectedList.submissions.some(
+        (submission) => submission.id === resourceSubmission.id,
+      ),
+    );
+
+    // A rejected target can be suggested again.
+    const resubmitted = await owner.request('/api/account/submissions', {
+      method: 'POST',
+      body: resourceDraft,
+    });
+    assert.equal(resubmitted.status, 201);
+    assert.equal(
+      (await readJson<AccountStateShape['submissions'][number]>(resubmitted)).status,
+      'pending',
+    );
+
+    // Staff can list all listings, including hidden ones, to restore them.
+    const created = await owner.request('/api/servers', {
+      method: 'POST',
+      body: listingDraft(99),
+    });
+    assert.equal(created.status, 201);
+    const customServer = await readJson<PublicServerShape>(created);
+    const hidden = await admin.request(
+      `/api/admin/servers/${customServer.id}/visibility`,
+      { method: 'PATCH', body: { hidden: true } },
+    );
+    assert.equal(hidden.status, 200);
+    const adminServers = await admin.request('/api/admin/servers');
+    assert.equal(adminServers.status, 200);
+    const adminServersBody = await readJson<{
+      servers: (PublicServerShape & { hidden: boolean })[];
+    }>(adminServers);
+    assert.equal(adminServersBody.servers.length, SEED_COUNT + 1);
+    const hiddenCustom = adminServersBody.servers.find(
+      (server) => server.id === customServer.id,
+    );
+    assert.equal(hiddenCustom?.hidden, true);
+
+    assert.equal(
+      (await admin.request('/api/admin/submissions/missing-id', {
+        method: 'PATCH',
+        body: { status: 'approved' },
       })).status,
       404,
     );

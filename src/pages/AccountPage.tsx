@@ -26,7 +26,9 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { SubmitServerModal } from '../components/SubmitServerModal';
+import { AccountModeration } from '../components/account/AccountModeration';
 import { AccountStack } from '../components/account/AccountStack';
+import { AccountSubmissions } from '../components/account/AccountSubmissions';
 import { useAccount } from '../context/AccountContext';
 import { api, ApiError } from '../lib/api';
 import { formatCompact, formatDate, formatNumber } from '../lib/format';
@@ -213,8 +215,15 @@ function AnalyticsPanel({
 export function AccountPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, servers, loading, error: accountError, refresh, applyLocal } =
-    useAccount();
+  const {
+    user,
+    servers,
+    isAdmin,
+    loading,
+    error: accountError,
+    refresh,
+    applyLocal,
+  } = useAccount();
   const isConfirmRoute = location.pathname === '/account/confirm';
   const isResetRoute = location.pathname === '/account/reset';
   const linkToken =
@@ -1364,6 +1373,15 @@ export function AccountPage() {
                   </div>
                 )}
               </section>
+
+              <AccountSubmissions />
+
+              {isAdmin ? (
+                <AccountModeration
+                  onNotify={showToast}
+                  onAuthFailure={handleAuthFailure}
+                />
+              ) : null}
             </div>
           )}
         </div>

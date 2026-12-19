@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { PROJECT_CATEGORIES } from '../src/data/projects.ts';
+import { RESOURCE_CATEGORIES } from '../src/data/resources.ts';
+import type { ProjectCategory, ResourceCategory } from '../src/types.ts';
 
 const emailSchema = z
   .string()
@@ -100,6 +103,69 @@ export const listingSchema = z.object({
 
 export const visibilitySchema = z.object({
   hidden: z.boolean(),
+});
+
+const submissionNotesSchema = z
+  .string()
+  .trim()
+  .max(500, 'Keep notes under 500 characters.')
+  .optional()
+  .default('');
+
+export const submissionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('project'),
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Use at least 2 characters for the project name.')
+      .max(80, 'Keep the project name under 80 characters.'),
+    repo: z
+      .string()
+      .trim()
+      .min(1, 'Add a GitHub repository as owner/name or a GitHub URL.')
+      .max(300, 'Keep the repository under 300 characters.'),
+    category: z.enum(
+      PROJECT_CATEGORIES as [ProjectCategory, ...ProjectCategory[]],
+    ),
+    summary: z
+      .string()
+      .trim()
+      .min(20, 'Write at least 20 characters for the summary.')
+      .max(240, 'Keep the summary under 240 characters.'),
+    notes: submissionNotesSchema,
+  }),
+  z.object({
+    kind: z.literal('resource'),
+    title: z
+      .string()
+      .trim()
+      .min(2, 'Use at least 2 characters for the resource title.')
+      .max(120, 'Keep the title under 120 characters.'),
+    url: z
+      .string()
+      .trim()
+      .min(1, 'Add a web address, like https://example.com.')
+      .max(500, 'Keep the web address under 500 characters.'),
+    category: z.enum(
+      RESOURCE_CATEGORIES as [ResourceCategory, ...ResourceCategory[]],
+    ),
+    description: z
+      .string()
+      .trim()
+      .min(20, 'Write at least 20 characters for the description.')
+      .max(240, 'Keep the description under 240 characters.'),
+    notes: submissionNotesSchema,
+  }),
+]);
+
+export const reviewSubmissionSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  staffNote: z
+    .string()
+    .trim()
+    .max(500, 'Keep the staff note under 500 characters.')
+    .optional(),
 });
 
 const mergeListSchema = z

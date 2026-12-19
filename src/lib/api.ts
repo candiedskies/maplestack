@@ -1,10 +1,15 @@
 import type {
+  AccountServer,
   AccountState,
+  AccountSubmission,
   AnalyticsResponse,
   AuthUser,
+  ModerationSubmission,
   PublicServer,
   SavedKind,
   ServerDraft,
+  SubmissionDraft,
+  SubmissionStatus,
   ToplistResponse,
   VoteResponse,
 } from '../types';
@@ -193,6 +198,49 @@ export const api = {
       `/api/account/progress/${encodeId(stepId)}`,
       { method: 'DELETE' },
     );
+  },
+
+  createSubmission(draft: SubmissionDraft): Promise<AccountSubmission> {
+    return request<AccountSubmission>('/api/account/submissions', {
+      method: 'POST',
+      body: jsonBody(draft),
+    });
+  },
+
+  getAdminSubmissions(
+    status?: SubmissionStatus,
+  ): Promise<{ submissions: ModerationSubmission[] }> {
+    const query = status ? `?status=${encodeId(status)}` : '';
+    return request<{ submissions: ModerationSubmission[] }>(
+      `/api/admin/submissions${query}`,
+    );
+  },
+
+  reviewSubmission(
+    id: string,
+    input: { status: 'approved' | 'rejected'; staffNote?: string },
+  ): Promise<ModerationSubmission> {
+    return request<ModerationSubmission>(
+      `/api/admin/submissions/${encodeId(id)}`,
+      { method: 'PATCH', body: jsonBody(input) },
+    );
+  },
+
+  getAdminServers(): Promise<{ servers: AccountServer[] }> {
+    return request<{ servers: AccountServer[] }>('/api/admin/servers');
+  },
+
+  setServerVisibility(id: string, hidden: boolean): Promise<AccountServer> {
+    return request<AccountServer>(
+      `/api/admin/servers/${encodeId(id)}/visibility`,
+      { method: 'PATCH', body: jsonBody({ hidden }) },
+    );
+  },
+
+  deleteServerAsAdmin(id: string): Promise<{ ok: true }> {
+    return request<{ ok: true }>(`/api/admin/servers/${encodeId(id)}`, {
+      method: 'DELETE',
+    });
   },
 
   addServer(draft: ServerDraft): Promise<PublicServer> {

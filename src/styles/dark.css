@@ -821,3 +821,42 @@
 [data-theme='dark'] .stack-step.done .stack-step-link {
   color: var(--text-soft);
 }
+
+/* Submissions and moderation */
+
+[data-theme='dark'] .submission-card,
+[data-theme='dark'] .moderation-panel {
+  border-color: var(--line-strong);
+  background: var(--panel);
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.4);
+}
+
+[data-theme='dark'] .submission-status.status-pending {
+  border-color: var(--gold);
+  background: rgba(255, 209, 102, 0.14);
+  color: var(--gold);
+}
+
+[data-theme='dark'] .submission-status.status-approved {
+  border-color: rgba(134, 217, 172, 0.4);
+  background: rgba(99, 192, 108, 0.14);
+  color: #b2ebc9;
+}
+
+[data-theme='dark'] .submission-status.status-rejected {
+  border-color: rgba(255, 143, 112, 0.4);
+  background: rgba(255, 135, 72, 0.12);
+  color: #ffb7a1;
+}
+
+[data-theme='dark'] .submission-note {
+  border-color: var(--line);
+  background: var(--bg);
+  color: var(--text-soft);
+}
+
+[data-theme='dark'] .submission-staff-note {
+  border-color: var(--line-strong);
+  background: rgba(255, 209, 102, 0.1);
+  color: var(--text);
+}

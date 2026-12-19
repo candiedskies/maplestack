@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   Loader2,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -17,18 +18,21 @@ import {
 import { PixelLeaf } from '../components/Logo';
 import { ProjectCard } from '../components/ProjectCard';
 import { ProjectModal } from '../components/ProjectModal';
+import { SubmissionModal } from '../components/SubmissionModal';
 import { useAccount } from '../context/AccountContext';
 import {
   PROJECTS,
   PROJECT_CATEGORIES,
   REPO_SNAPSHOT_AT,
 } from '../data/projects';
+import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { loadJson, saveJson } from '../lib/storage';
 import type {
   Project,
   ProjectCategory,
   RepoStats,
+  SubmissionDraft,
 } from '../types';
 
 const STATS_CACHE_KEY = 'maplestack.repoStats.v1';
@@ -107,7 +111,7 @@ function mapGitHubRepo(
 }
 
 export function ProjectsPage() {
-  const { saved } = useAccount();
+  const { user, refresh, saved } = useAccount();
   const [statsByRepo, setStatsByRepo] = useState<Record<string, RepoStats>>(
     () => {
       const cache = readCache();
@@ -138,6 +142,8 @@ export function ProjectsPage() {
   const [sort, setSort] = useState<SortKey>('pushed');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const [submissionOpen, setSubmissionOpen] = useState(false);
+  const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
 
   const projects = useMemo<Project[]>(
     () =>
@@ -267,6 +273,20 @@ export function ProjectsPage() {
     setSort('pushed');
   }
 
+  async function handleSubmission(draft: SubmissionDraft) {
+    try {
+      await api.createSubmission(draft);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        void refresh().catch(() => undefined);
+      }
+      throw error;
+    }
+    setSubmissionOpen(false);
+    setSubmissionNotice('Project suggestion sent for staff review.');
+    void refresh().catch(() => undefined);
+  }
+
   async function syncGitHub() {
     if (syncing) return;
 
@@ -383,7 +403,28 @@ export function ProjectsPage() {
                 <BookOpen size={16} aria-hidden="true" />
                 Resources
               </Link>
+              {user ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setSubmissionOpen(true)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Suggest a project
+                </button>
+              ) : (
+                <Link to="/account" className="btn btn-ghost">
+                  <Plus size={16} aria-hidden="true" />
+                  Sign in to suggest a project
+                </Link>
+              )}
             </div>
+
+            {submissionNotice ? (
+              <p className="form-notice submission-notice" role="status">
+                {submissionNotice}
+              </p>
+            ) : null}
 
             <div className="hero-chips">
               <span className="hero-chip">
@@ -702,6 +743,15 @@ export function ProjectsPage() {
           </div>
         </div>
       </section>
+
+      {user ? (
+        <SubmissionModal
+          open={submissionOpen}
+          kind="project"
+          onClose={() => setSubmissionOpen(false)}
+          onSubmit={handleSubmission}
+        />
+      ) : null}
 
       <ProjectModal
         project={selectedProject}

@@ -300,6 +300,24 @@
   white-space: nowrap;
 }
 
+.resources-head-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.resources-head-side .resources-count {
+  margin: 0;
+}
+
+.resources-head-side .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .resource-filters {
   display: flex;
   flex-wrap: wrap;

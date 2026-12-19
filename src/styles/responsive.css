@@ -320,8 +320,15 @@
     padding: 16px 18px 22px;
   }
 
-  .owned-card {
+  .owned-card,
+  .submission-card,
+  .moderation-panel {
     padding: 15px;
+  }
+
+  .resources-head-side {
+    width: 100%;
+    justify-content: flex-start;
   }
 
   .project-modal-head,

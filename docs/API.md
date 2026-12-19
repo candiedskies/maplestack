@@ -32,6 +32,7 @@ The API is served by Hono from the same origin as the frontend under `/api`. In 
 | `POST /api/auth/password/forgot` | 5 / hour / IP; 3 / 15 min / email fingerprint |
 | `POST /api/auth/password/reset` | 20 / 15 min / IP |
 | `POST /api/servers` | 10 / hour / IP; 10 / hour / account |
+| `POST /api/account/submissions` | 10 / hour / IP; 10 / hour / account |
 
 The `429` error message includes a wait such as `Try again in 24h.` or `Try again in 15m.`.
 
@@ -276,7 +277,7 @@ Returns the signed-in user's account state:
 - `saved.projects`: saved project keys (`project.repo`, for example `P0nk/Cosmic`) that exist in `PROJECTS`, in save order.
 - `saved.resources`: saved resource ids that exist in `RESOURCES`, in save order.
 - `progress`: completed launch step ids from `LAUNCH_STEPS`, in launch-step order.
-- `submissions`: the current user's own project and resource suggestions, newest first. Each item has `id`, `kind`, `targetKey`, `payload`, `status`, `staffNote`, `createdAt` and `reviewedAt`. The list is empty until Task 7 adds submission routes.
+- `submissions`: the current user's own project and resource suggestions in every status, newest first. Each item has `id`, `kind`, `targetKey`, `payload`, `status`, `staffNote`, `createdAt` and `reviewedAt`. For projects, `targetKey` is the lowercase `owner/name`; for resources, it is the normalized lowercase URL. `payload` holds the normalized fields and optional notes. `staffNote` and `reviewedAt` stay `null` until staff review the suggestion.
 - `isAdmin`: true when the current user's email is in `ADMIN_EMAILS`. This flag does not grant access by itself; the admin routes also check the database confirmation state and the allowlist.
 - Every account route requires a valid session. Missing or expired sessions return `401 { "error": "Sign in to continue." }`.
 
@@ -297,6 +298,54 @@ Body (all fields optional; missing fields default to `[]`):
 - String values are deduplicated. Non-string entries and unknown project keys, resource ids and step ids are ignored, so old guest data does not block sign-in.
 - Valid values are unioned with existing account data with no duplicates. Repeated calls are idempotent.
 - Returns `200` with the full account state object. Missing fields default to `[]`; a non-array field returns `400`.
+
+### `POST /api/account/submissions`
+
+Creates a pending suggestion for the signed-in user. The body must include `kind`.
+
+Project body:
+
+```json
+{
+  "kind": "project",
+  "name": "Maple Tool",
+  "repo": "owner/name or https://github.com/owner/name",
+  "category": "Developer tool",
+  "summary": "20–240 characters describing the project.",
+  "notes": "Optional notes for staff."
+}
+```
+
+- `repo` accepts `owner/name` or an `http(s)` GitHub URL. It is normalized to `owner/name` in `payload.repo`; `targetKey` is the lowercase `owner/name`.
+- `category` must be one of the existing project categories.
+- `summary` is 20–240 characters. `notes` is optional and limited to 500 characters.
+
+Resource body:
+
+```json
+{
+  "kind": "resource",
+  "title": "Maple setup guide",
+  "url": "https://example.com/guide",
+  "category": "Start here",
+  "description": "20–240 characters describing the resource.",
+  "notes": "Optional notes for staff."
+}
+```
+
+- `url` must pass `toHttpUrl()` and use `http` or `https`. The normalized URL (hash removed, trailing slash removed on non-root paths) is stored in `payload.url`; `targetKey` is that URL in lowercase.
+- `category` must be one of the existing resource categories.
+- `description` is 20–240 characters. `notes` is optional and limited to 500 characters.
+
+Behavior and errors:
+
+- Rate limit: 10 / hour / IP and 10 / hour / account.
+- Returns `201` with the created suggestion object (`id`, `kind`, `targetKey`, `payload`, `status`, `staffNote`, `createdAt`, `reviewedAt`). New suggestions start as `pending` with `staffNote` and `reviewedAt` set to `null`.
+- `400` for invalid fields, categories, GitHub repositories or resource URLs.
+- `409 { "error": "This project is already in the catalog." }` or `This resource is already in the catalog.` when the target already exists in `PROJECTS` or `RESOURCES`.
+- `409` when an open `pending` suggestion for the same kind and target already exists. Rejected or approved suggestions do not block a later suggestion.
+- `409` when the account already has 10 pending suggestions: `You already have 10 suggestions waiting for review.`
+- Anonymous requests return `401`. Suggestions from other accounts are never included in `GET /api/account/state`.
 
 ### `PUT /api/account/saved/:kind/:id`
 
@@ -375,6 +424,43 @@ Success `200`:
 Staff routes require a valid session for a confirmed account whose email is in `ADMIN_EMAILS`. Missing, invalid or expired sessions return `401 { "error": "Sign in to continue." }`. Non-staff accounts and unconfirmed accounts return `403`.
 
 `ADMIN_EMAILS` is a comma-separated list. The server trims each entry, lowercases it, removes duplicates and validates each address at startup in development and production. An invalid entry stops startup with a clear error.
+
+### `GET /api/admin/submissions?status=pending|approved|rejected`
+
+Lists suggestions across all accounts, newest first. The `status` query is optional; omit it to list all statuses. An invalid status returns `400 { "error": "Choose pending, approved or rejected." }`.
+
+Success `200`:
+
+```json
+{
+  "submissions": [
+    {
+      "id": "a1b2c3d4e5f60718293a4b5c",
+      "kind": "project",
+      "targetKey": "acme/maple-tool",
+      "payload": { "name": "Maple Tool", "repo": "Acme/Maple-Tool", "category": "Developer tool", "summary": "..." },
+      "status": "pending",
+      "staffNote": null,
+      "createdAt": "...",
+      "reviewedAt": null,
+      "userEmail": "owner@example.com"
+    }
+  ]
+}
+```
+
+### `PATCH /api/admin/submissions/:id`
+
+Body: `{ "status": "approved" | "rejected", "staffNote": "Optional note." }`.
+
+- `404` if the suggestion does not exist.
+- `400` if `status` is not `approved` or `rejected`, or if `staffNote` is over 500 characters.
+- `200`: sets `status`, `staff_note` (or `NULL` when omitted or empty), `reviewed_at` and `reviewed_by`, and returns the updated suggestion with `userEmail`. Approved and rejected suggestions stay in the moderation record; they are not added to `src/data/` automatically.
+- The owner sees the updated `status`, `staffNote` and `reviewedAt` in `GET /api/account/state`. Other non-staff accounts cannot read the suggestion.
+
+### `GET /api/admin/servers`
+
+Returns `{ "servers": [...] }` with every listing, including hidden ones, ordered like the public list. Each item is an account server object with `hidden: boolean`, so staff can restore a hidden listing. Seed listings can be hidden but not deleted.
 
 ### `PATCH /api/admin/servers/:id/visibility`
 

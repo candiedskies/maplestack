@@ -166,17 +166,42 @@ export interface SavedItems {
   resources: string[];
 }
 
+export type SubmissionKind = 'project' | 'resource';
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ProjectSubmissionPayload {
+  name: string;
+  repo: string;
+  category: ProjectCategory;
+  summary: string;
+  notes?: string;
+}
+
+export interface ResourceSubmissionPayload {
+  title: string;
+  url: string;
+  category: ResourceCategory;
+  description: string;
+  notes?: string;
+}
+
+export type SubmissionDraft =
+  | ({ kind: 'project' } & ProjectSubmissionPayload)
+  | ({ kind: 'resource' } & ResourceSubmissionPayload);
 
 export interface AccountSubmission {
   id: string;
-  kind: SavedKind;
+  kind: SubmissionKind;
   targetKey: string;
   payload: Record<string, unknown>;
   status: SubmissionStatus;
   staffNote: string | null;
   createdAt: string;
   reviewedAt: string | null;
+}
+
+export interface ModerationSubmission extends AccountSubmission {
+  userEmail: string;
 }
 
 export interface AccountState {

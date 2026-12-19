@@ -9,6 +9,7 @@ import {
   Loader2,
   MessagesSquare,
   MonitorSmartphone,
+  Plus,
   RotateCcw,
   Server,
   ShieldCheck,
@@ -16,6 +17,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { BookmarkButton } from '../components/BookmarkButton';
 import { PixelLeaf } from '../components/Logo';
+import { SubmissionModal } from '../components/SubmissionModal';
 import { useAccount } from '../context/AccountContext';
 import {
   LAUNCH_STEPS,
@@ -23,8 +25,8 @@ import {
   RESOURCE_CATEGORIES,
   RESOURCE_CATEGORY_KEY,
 } from '../data/resources';
-import { ApiError } from '../lib/api';
-import type { ResourceCategory } from '../types';
+import { api, ApiError } from '../lib/api';
+import type { ResourceCategory, SubmissionDraft } from '../types';
 
 type ResourceFilter = 'All' | 'Saved' | ResourceCategory;
 
@@ -46,11 +48,16 @@ export function ResourcesPage() {
     clearStep,
     loading: accountLoading,
     ready: accountReady,
+    refresh,
   } = useAccount();
   const [category, setCategory] = useState<ResourceFilter>('All');
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const [stepError, setStepError] = useState<string | null>(null);
+  const [submissionOpen, setSubmissionOpen] = useState(false);
+  const [submissionNotice, setSubmissionNotice] = useState<string | null>(
+    null,
+  );
 
   const doneCount = LAUNCH_STEPS.filter((step) =>
     doneSteps.includes(step.id),
@@ -119,6 +126,20 @@ export function ResourcesPage() {
     } finally {
       setResetting(false);
     }
+  }
+
+  async function handleSubmission(draft: SubmissionDraft) {
+    try {
+      await api.createSubmission(draft);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        void refresh().catch(() => undefined);
+      }
+      throw error;
+    }
+    setSubmissionOpen(false);
+    setSubmissionNotice('Resource suggestion sent for staff review.');
+    void refresh().catch(() => undefined);
   }
 
   return (
@@ -296,10 +317,33 @@ export function ResourcesPage() {
                   <span className="eyebrow">The library</span>
                   <h2 className="section-title">Pick your next rabbit hole.</h2>
                 </div>
-                <p className="resources-count" aria-live="polite">
-                  Showing {filteredResources.length} of {RESOURCES.length}
-                </p>
+                <div className="resources-head-side">
+                  <p className="resources-count" aria-live="polite">
+                    Showing {filteredResources.length} of {RESOURCES.length}
+                  </p>
+                  {user ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSubmissionOpen(true)}
+                    >
+                      <Plus size={15} aria-hidden="true" />
+                      Suggest a resource
+                    </button>
+                  ) : (
+                    <Link to="/account" className="btn btn-ghost btn-sm">
+                      <Plus size={15} aria-hidden="true" />
+                      Sign in to suggest a resource
+                    </Link>
+                  )}
+                </div>
               </div>
+
+              {submissionNotice ? (
+                <p className="form-notice submission-notice" role="status">
+                  {submissionNotice}
+                </p>
+              ) : null}
 
               <div
                 className="resource-filters"
@@ -453,6 +497,15 @@ export function ResourcesPage() {
           </div>
         </div>
       </section>
+
+      {user ? (
+        <SubmissionModal
+          open={submissionOpen}
+          kind="resource"
+          onClose={() => setSubmissionOpen(false)}
+          onSubmit={handleSubmission}
+        />
+      ) : null}
     </div>
   );
 }
