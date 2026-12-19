@@ -34,6 +34,10 @@ export interface Outbox {
 export const OUTBOX_BASE_DELAY_MS = 30_000;
 export const OUTBOX_MAX_DELAY_MS = 15 * 60_000;
 
+function redactEmails(text: string): string {
+  return text.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]');
+}
+
 export function enqueueOutbox(
   db: DatabaseSync,
   entry: {
@@ -126,11 +130,10 @@ export function createOutbox(deps: {
         } catch (error) {
           const attempts = Number(row.attempts) + 1;
           const delay = retryDelay(attempts);
-          const message =
-            (error instanceof Error ? error.message : String(error)).slice(
-              0,
-              300,
-            );
+          const rawMessage =
+            error instanceof Error ? error.message : String(error);
+          const message = redactEmails(rawMessage).slice(0, 300);
+          const stack = error instanceof Error ? error.stack : undefined;
           deps.db
             .prepare(
               'UPDATE email_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?',
@@ -144,6 +147,7 @@ export function createOutbox(deps: {
             attempts,
             retryInMs: delay,
             error: message,
+            stack: stack ? redactEmails(stack) : undefined,
           });
         }
         processed += 1;
@@ -178,6 +182,7 @@ export function createOutbox(deps: {
       logError({
         msg: 'Email outbox stopped after an error',
         error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
     } finally {
       running = false;

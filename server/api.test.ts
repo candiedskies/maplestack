@@ -32,25 +32,7 @@ function setupApp(
   options: SetupOptions = {},
 ): TestApp {
   const dir = mkdtempSync(join(tmpdir(), 'maplestack-api-test-'));
-  const config: AppConfig = {
-    isProduction: false,
-    port: 8787,
-    host: '127.0.0.1',
-    databasePath: join(dir, 'test.db'),
-    appSecret: SECRET,
-    trustProxy: true,
-    allowedOrigins: [],
-    secureCookies: false,
-    serveFrontend: false,
-    sessionCookieName: 'maplestack_session',
-    voterCookieName: 'maplestack_voter',
-    sessionTtlMs: 14 * 24 * 60 * 60 * 1000,
-    resendApiKey: '',
-    emailFrom: 'MapleStack <noreply@maplestack.test>',
-    appBaseUrl: 'http://localhost:3000',
-    adminEmails: [],
-    ...overrides,
-  };
+  const config = makeConfig(join(dir, 'test.db'), overrides);
   const sent: EmailMessage[] = [];
   const mailer: Mailer =
     options.mailer ??
@@ -3296,6 +3278,18 @@ test('production static serving caches hashed assets and rejects missing files',
         'public, max-age=31536000, immutable',
       );
 
+      const headAsset = await app.request(`${BASE}/assets/app-abc123.js`, {
+        method: 'HEAD',
+      });
+      assert.equal(headAsset.status, 200);
+      assert.equal(
+        headAsset.headers.get('cache-control'),
+        'public, max-age=31536000, immutable',
+      );
+      const headPage = await app.request(`${BASE}/`, { method: 'HEAD' });
+      assert.equal(headPage.status, 200);
+      assert.equal(headPage.headers.get('cache-control'), 'no-cache');
+
       const missingAsset = await app.request(`${BASE}/assets/missing-xyz.js`);
       assert.equal(missingAsset.status, 404);
       assert.equal(missingAsset.headers.get('cache-control'), 'no-store');
@@ -3433,7 +3427,7 @@ test('email outbox retries with backoff, resumes on restart and drops stale mail
   const failedAttempts: EmailMessage[] = [];
   const failing: Mailer = async (message) => {
     failedAttempts.push(message);
-    throw new Error('mail service down');
+    throw new Error(`mail service down for ${message.to}`);
   };
   const first = createApp(config, {
     mailer: failing,
@@ -3459,7 +3453,7 @@ test('email outbox retries with backoff, resumes on restart and drops stale mail
     assert.equal(firstConfirm.kind, 'confirm');
     assert.equal(firstConfirm.recipient, 'outbox@example.com');
     assert.equal(firstConfirm.attempts, 1);
-    assert.equal(firstConfirm.last_error, 'mail service down');
+    assert.equal(firstConfirm.last_error, 'mail service down for [email]');
     assert.equal(firstConfirm.expires_at - firstConfirm.created_at, 24 * 60 * 60 * 1000);
     const firstDelay = firstConfirm.next_attempt_at - firstConfirm.created_at;
     assert.ok(firstDelay >= 60_000 && firstDelay <= 61_000, `delay ${firstDelay}`);

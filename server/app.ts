@@ -539,6 +539,7 @@ export function createApp(
       logError({
         msg: 'Health check failed',
         error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
       });
       return c.json({ ok: false }, 503);
     }
