@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +8,7 @@ import { createApp, formatWait } from './app.ts';
 import { isAdminEmail, loadConfig, type AppConfig } from './config.ts';
 import { openDatabase } from './db.ts';
 import type { EmailMessage, Mailer } from './email.ts';
+import type { OutboxOptions } from './outbox.ts';
 
 const SEED_COUNT = 9;
 const SECRET = 'test-app-secret-0123456789abcdefghijklmnopqrstuvwxyz';
@@ -22,6 +23,8 @@ interface TestApp {
 
 interface SetupOptions {
   mailer?: Mailer;
+  staticRoot?: string;
+  outbox?: OutboxOptions;
 }
 
 function setupApp(
@@ -54,12 +57,17 @@ function setupApp(
     (async (message) => {
       sent.push(message);
     });
-  const { app, db } = createApp(config, { mailer });
+  const { app, db, outbox } = createApp(config, {
+    mailer,
+    staticRoot: options.staticRoot,
+    outbox: options.outbox,
+  });
   return {
     app,
     db,
     sent,
     cleanup: () => {
+      outbox.stop();
       try {
         db.close();
       } catch {
@@ -3051,6 +3059,564 @@ test('production config and HTTPS cookie/origin protections', async () => {
       trusted.cleanup();
     }
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeConfig(
+  databasePath: string,
+  overrides: Partial<AppConfig> = {},
+): AppConfig {
+  return {
+    isProduction: false,
+    port: 8787,
+    host: '127.0.0.1',
+    databasePath,
+    appSecret: SECRET,
+    trustProxy: true,
+    allowedOrigins: [],
+    secureCookies: false,
+    serveFrontend: false,
+    sessionCookieName: 'maplestack_session',
+    voterCookieName: 'maplestack_voter',
+    sessionTtlMs: 14 * 24 * 60 * 60 * 1000,
+    resendApiKey: '',
+    emailFrom: 'MapleStack <noreply@maplestack.test>',
+    appBaseUrl: 'http://localhost:3000',
+    adminEmails: [],
+    ...overrides,
+  };
+}
+
+function captureConsole(): {
+  info: string[];
+  error: string[];
+  restore: () => void;
+} {
+  const originalLog = console.log;
+  const originalError = console.error;
+  const info: string[] = [];
+  const error: string[] = [];
+  const format = (args: unknown[]) => args.map((arg) => String(arg)).join(' ');
+  console.log = (...args: unknown[]) => {
+    info.push(format(args));
+  };
+  console.error = (...args: unknown[]) => {
+    error.push(format(args));
+  };
+  return {
+    info,
+    error,
+    restore: () => {
+      console.log = originalLog;
+      console.error = originalError;
+    },
+  };
+}
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+test('health check returns 503 without paths when the database fails', async () => {
+  const logs = captureConsole();
+  const { app, db, cleanup } = setupApp();
+  try {
+    db.close();
+    const response = await app.request(`${BASE}/api/health`);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const text = await response.text();
+    assert.deepEqual(JSON.parse(text), { ok: false });
+    assert.doesNotMatch(text, /maplestack-api-test|test\.db|sqlite/i);
+    const errorLog = logs.error.map((line) => JSON.parse(line));
+    assert.equal(errorLog[0]?.msg, 'Health check failed');
+    assert.doesNotMatch(String(errorLog[0]?.error), /maplestack-api-test|test\.db/);
+  } finally {
+    logs.restore();
+    cleanup();
+  }
+});
+
+test('config validates PORT, TRUST_PROXY and APP_ORIGINS and keeps dev defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'maplestack-hardening-config-'));
+  try {
+    const base = {
+      NODE_ENV: 'development',
+      DATABASE_PATH: join(dir, 'config.db'),
+      APP_SECRET: SECRET,
+      APP_BASE_URL: 'http://localhost:3000',
+      EMAIL_FROM: 'MapleStack <noreply@localhost>',
+      RESEND_API_KEY: '',
+      ADMIN_EMAILS: undefined,
+      PORT: undefined,
+      HOST: undefined,
+      TRUST_PROXY: undefined,
+      APP_ORIGINS: undefined,
+    };
+    withEnv(base, () => {
+      const config = loadConfig();
+      assert.equal(config.port, 8787);
+      assert.equal(config.host, '127.0.0.1');
+      assert.equal(config.trustProxy, true);
+      assert.deepEqual(config.allowedOrigins, []);
+    });
+    withEnv({ ...base, PORT: '3000' }, () => {
+      assert.equal(loadConfig().port, 3000);
+    });
+    for (const badPort of ['abc', '0', '65536', '3000.5', '1e3', '+3000', '-1']) {
+      withEnv({ ...base, PORT: badPort }, () => {
+        assert.throws(() => loadConfig(), /PORT must be an integer between 1 and 65535/);
+      });
+    }
+    withEnv({ ...base, TRUST_PROXY: '0', HOST: '127.0.0.1' }, () => {
+      assert.equal(loadConfig().trustProxy, false);
+    });
+    withEnv({ ...base, TRUST_PROXY: 'yes' }, () => {
+      assert.throws(() => loadConfig(), /TRUST_PROXY must be 1 or 0/);
+    });
+    withEnv(
+      {
+        ...base,
+        APP_ORIGINS:
+          ' https://Preview.Example:443 , https://b.example/ , https://preview.example ',
+      },
+      () => {
+        assert.deepEqual(loadConfig().allowedOrigins, [
+          'https://preview.example',
+          'https://b.example',
+        ]);
+      },
+    );
+    for (const [badOrigins, pattern] of [
+      ['not a url', /comma-separated list of origins/],
+      ['ftp://preview.example', /must start with http:\/\/ or https:\/\//],
+      ['https://preview.example/path', /with no path, query or hash/],
+      ['https://preview.example?q=1', /with no path, query or hash/],
+      ['https://user:pass@preview.example', /user name or password/],
+    ] as const) {
+      withEnv({ ...base, APP_ORIGINS: badOrigins }, () => {
+        assert.throws(() => loadConfig(), pattern);
+      });
+    }
+
+    const prodBase = {
+      ...base,
+      NODE_ENV: 'production',
+      APP_BASE_URL: 'https://maple.example',
+      EMAIL_FROM: 'MapleStack <noreply@maple.example>',
+      RESEND_API_KEY: 're_test_key',
+    };
+    withEnv({ ...prodBase, PORT: 'abc' }, () => {
+      assert.throws(() => loadConfig(), /PORT must be an integer/);
+    });
+    withEnv({ ...prodBase, TRUST_PROXY: 'true' }, () => {
+      assert.throws(() => loadConfig(), /TRUST_PROXY must be 1 or 0/);
+    });
+    withEnv({ ...prodBase, APP_ORIGINS: 'http://preview.example' }, () => {
+      assert.throws(() => loadConfig(), /APP_ORIGINS entries must use https in production/);
+    });
+    withEnv(
+      {
+        ...prodBase,
+        PORT: '8080',
+        TRUST_PROXY: '1',
+        APP_ORIGINS: 'https://preview.example:443',
+      },
+      () => {
+        const config = loadConfig();
+        assert.equal(config.port, 8080);
+        assert.equal(config.trustProxy, true);
+        assert.deepEqual(config.allowedOrigins, ['https://preview.example']);
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('origin checks compare hosts with default ports and normalized APP_ORIGINS', async () => {
+  const logs = captureConsole();
+  const { app, cleanup } = setupApp({
+    isProduction: true,
+    secureCookies: true,
+    allowedOrigins: ['https://preview.example'],
+  });
+  try {
+    async function logout(host: string, origin: string): Promise<number> {
+      const response = await app.request('https://maple.example/api/auth/logout', {
+        method: 'POST',
+        headers: { host, origin },
+      });
+      return response.status;
+    }
+    assert.equal(await logout('maple.example:443', 'https://maple.example'), 200);
+    assert.equal(await logout('MAPLE.EXAMPLE:443', 'https://maple.example'), 200);
+    assert.equal(await logout('maple.example', 'https://maple.example:443'), 200);
+    assert.equal(
+      await logout('maple.example:8443', 'https://maple.example:8443'),
+      200,
+    );
+    assert.equal(await logout('maple.example', 'https://maple.example:8443'), 403);
+    assert.equal(
+      await logout('maple.example', 'https://maple.example.evil.example'),
+      403,
+    );
+    assert.equal(await logout('internal.example', 'https://preview.example'), 200);
+    assert.equal(
+      await logout('internal.example', 'https://preview.example:443'),
+      200,
+    );
+    assert.equal(await logout('internal.example', 'http://preview.example'), 403);
+  } finally {
+    logs.restore();
+    cleanup();
+  }
+});
+
+test('production static serving caches hashed assets and rejects missing files', async () => {
+  const logs = captureConsole();
+  const dir = mkdtempSync(join(tmpdir(), 'maplestack-static-test-'));
+  try {
+    const dist = join(dir, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<!doctype html><title>MapleStack app shell</title>');
+    writeFileSync(join(dist, 'assets', 'app-abc123.js'), 'console.log("asset");');
+    writeFileSync(join(dist, 'favicon.svg'), '<svg></svg>');
+    const { app, cleanup } = setupApp(
+      { isProduction: true, secureCookies: true, serveFrontend: true },
+      { staticRoot: dist },
+    );
+    try {
+      const asset = await app.request(`${BASE}/assets/app-abc123.js`);
+      assert.equal(asset.status, 200);
+      assert.equal(await asset.text(), 'console.log("asset");');
+      assert.equal(
+        asset.headers.get('cache-control'),
+        'public, max-age=31536000, immutable',
+      );
+
+      const missingAsset = await app.request(`${BASE}/assets/missing-xyz.js`);
+      assert.equal(missingAsset.status, 404);
+      assert.equal(missingAsset.headers.get('cache-control'), 'no-store');
+      assert.doesNotMatch(await missingAsset.text(), /MapleStack app shell/);
+
+      for (const path of ['/assets', '/assets/']) {
+        const assetsFolder = await app.request(`${BASE}${path}`);
+        assert.equal(assetsFolder.status, 404, path);
+        assert.equal(assetsFolder.headers.get('cache-control'), 'no-store', path);
+      }
+
+      for (const path of ['/', '/index.html', '/toplist', '/account/reset?token=secret']) {
+        const page = await app.request(`${BASE}${path}`);
+        assert.equal(page.status, 200, path);
+        assert.equal(page.headers.get('cache-control'), 'no-cache', path);
+        assert.match(await page.text(), /MapleStack app shell/, path);
+      }
+
+      const icon = await app.request(`${BASE}/favicon.svg`);
+      assert.equal(icon.status, 200);
+      assert.equal(icon.headers.get('cache-control'), 'no-cache');
+
+      for (const path of ['/missing.js', '/robots.txt', '/images/missing.png']) {
+        const missing = await app.request(`${BASE}${path}`);
+        assert.equal(missing.status, 404, path);
+        assert.equal(missing.headers.get('cache-control'), 'no-store', path);
+        assert.doesNotMatch(await missing.text(), /MapleStack app shell/, path);
+      }
+      assert.ok(
+        logs.info.every((line) => {
+          const entry = JSON.parse(line);
+          return entry.msg === 'request' && !String(entry.path).includes('token');
+        }),
+      );
+    } finally {
+      cleanup();
+    }
+  } finally {
+    logs.restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('request logs are structured, exclude secrets and errors include stacks', async () => {
+  const logs = captureConsole();
+  const { app, db, cleanup } = setupApp();
+  try {
+    const health = await app.request(`${BASE}/api/health`);
+    assert.equal(health.status, 200);
+    const requestId = health.headers.get('x-request-id');
+    assert.match(requestId ?? '', /^[0-9a-f-]{36}$/);
+    const healthLog = logs.info
+      .map((line) => JSON.parse(line))
+      .find((entry) => entry.requestId === requestId);
+    assert.ok(healthLog);
+    assert.equal(healthLog.msg, 'request');
+    assert.equal(healthLog.method, 'GET');
+    assert.equal(healthLog.path, '/api/health');
+    assert.equal(healthLog.status, 200);
+    assert.equal(typeof healthLog.durationMs, 'number');
+    assert.ok(healthLog.durationMs >= 0);
+    assert.equal(typeof healthLog.time, 'string');
+
+    const client = createClient(app);
+    const password = 'Log-Secret-Pass-2026';
+    const registered = await register(client, 'log-check@example.com', password, '198.51.100.170');
+    assert.equal(registered.status, 201);
+    await settle();
+    const forgot = await client.request('/api/auth/password/forgot', {
+      method: 'POST',
+      body: { email: 'log-check@example.com' },
+      ip: '198.51.100.171',
+    });
+    assert.equal(forgot.status, 202);
+    await settle();
+    const allLogs = [...logs.info, ...logs.error].join('\n');
+    assert.doesNotMatch(allLogs, /token=/);
+    assert.doesNotMatch(allLogs, new RegExp(password));
+    assert.doesNotMatch(allLogs, /log-check@example\.com/);
+    assert.ok(
+      logs.info.every((line) => JSON.parse(line).msg === 'request'),
+      'request logs are JSON lines',
+    );
+
+    db.close();
+    const failed = await app.request(`${BASE}/api/toplist`);
+    assert.equal(failed.status, 500);
+    const failedText = await failed.text();
+    assert.deepEqual(JSON.parse(failedText), {
+      error: 'Something went wrong. Try again.',
+    });
+    assert.doesNotMatch(failedText, /maplestack-api-test|test\.db|\bat\s/);
+    const errorEntries = logs.error
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.msg === 'Request failed');
+    assert.equal(errorEntries.length, 1);
+    const errorEntry = errorEntries[0];
+    assert.equal(errorEntry.status, 500);
+    assert.equal(errorEntry.method, 'GET');
+    assert.equal(errorEntry.path, '/api/toplist');
+    assert.ok(errorEntry.requestId);
+    assert.match(String(errorEntry.stack), /Error/);
+    assert.match(String(errorEntry.stack), /\n\s+at /);
+    assert.doesNotMatch(String(errorEntry.stack), /maplestack-api-test|test\.db/);
+  } finally {
+    logs.restore();
+    cleanup();
+  }
+});
+
+interface OutboxTestRow {
+  id: number;
+  user_id: string;
+  kind: 'confirm' | 'reset';
+  recipient: string;
+  token: string;
+  created_at: number;
+  expires_at: number;
+  attempts: number;
+  next_attempt_at: number;
+  last_error: string | null;
+}
+
+function outboxRows(db: ReturnType<typeof openDatabase>): OutboxTestRow[] {
+  return db
+    .prepare('SELECT * FROM email_outbox ORDER BY id')
+    .all() as unknown as OutboxTestRow[];
+}
+
+test('email outbox retries with backoff, resumes on restart and drops stale mail', async () => {
+  const logs = captureConsole();
+  const dir = mkdtempSync(join(tmpdir(), 'maplestack-outbox-test-'));
+  const databasePath = join(dir, 'outbox.db');
+  const config = makeConfig(databasePath);
+  const failedAttempts: EmailMessage[] = [];
+  const failing: Mailer = async (message) => {
+    failedAttempts.push(message);
+    throw new Error('mail service down');
+  };
+  const first = createApp(config, {
+    mailer: failing,
+    outbox: { baseDelayMs: 60_000, maxDelayMs: 120_000 },
+  });
+  let second: ReturnType<typeof createApp> | null = null;
+  let third: ReturnType<typeof createApp> | null = null;
+  try {
+    const client = createClient(first.app);
+    const password = 'Correct-Horse-Battery-9';
+    const registered = await client.request('/api/auth/register', {
+      method: 'POST',
+      body: { email: 'outbox@example.com', password },
+      ip: '198.51.100.180',
+    });
+    assert.equal(registered.status, 201);
+    await settle();
+    assert.equal(failedAttempts.length, 1);
+
+    let rows = outboxRows(first.db);
+    assert.equal(rows.length, 1);
+    const firstConfirm = rows[0]!;
+    assert.equal(firstConfirm.kind, 'confirm');
+    assert.equal(firstConfirm.recipient, 'outbox@example.com');
+    assert.equal(firstConfirm.attempts, 1);
+    assert.equal(firstConfirm.last_error, 'mail service down');
+    assert.equal(firstConfirm.expires_at - firstConfirm.created_at, 24 * 60 * 60 * 1000);
+    const firstDelay = firstConfirm.next_attempt_at - firstConfirm.created_at;
+    assert.ok(firstDelay >= 60_000 && firstDelay <= 61_000, `delay ${firstDelay}`);
+
+    const forgot = await client.request('/api/auth/password/forgot', {
+      method: 'POST',
+      body: { email: 'outbox@example.com' },
+      ip: '198.51.100.181',
+    });
+    assert.equal(forgot.status, 202);
+    await settle();
+    rows = outboxRows(first.db);
+    assert.deepEqual(rows.map((row) => row.kind), ['confirm', 'reset']);
+    const resetRow = rows[1]!;
+    assert.equal(resetRow.expires_at - resetRow.created_at, 60 * 60 * 1000);
+
+    const resent = await client.request('/api/auth/confirm/resend', {
+      method: 'POST',
+      body: { email: 'outbox@example.com' },
+      ip: '198.51.100.182',
+    });
+    assert.equal(resent.status, 202);
+    await settle();
+    rows = outboxRows(first.db);
+    assert.equal(rows.length, 2);
+    const confirmRow = rows.find((row) => row.kind === 'confirm')!;
+    assert.notEqual(confirmRow.token, firstConfirm.token);
+    assert.equal(rows.find((row) => row.kind === 'reset')?.id, resetRow.id);
+
+    // Backoff doubles each attempt and stops at the cap. Keep the reset row
+    // out of the way so the counts below cover only the confirmation row.
+    first.db
+      .prepare('UPDATE email_outbox SET next_attempt_at = ? WHERE id = ?')
+      .run(confirmRow.next_attempt_at + 10_000_000, resetRow.id);
+    const now2 = confirmRow.next_attempt_at + 1;
+    assert.equal(await first.outbox.runDue(now2), 1);
+    rows = outboxRows(first.db);
+    const secondAttempt = rows.find((row) => row.kind === 'confirm')!;
+    assert.equal(secondAttempt.attempts, 2);
+    assert.equal(secondAttempt.next_attempt_at - now2, 120_000);
+    const now3 = secondAttempt.next_attempt_at + 1;
+    assert.equal(await first.outbox.runDue(now3), 1);
+    rows = outboxRows(first.db);
+    const thirdAttempt = rows.find((row) => row.kind === 'confirm')!;
+    assert.equal(thirdAttempt.attempts, 3);
+    assert.equal(thirdAttempt.next_attempt_at - now3, 120_000);
+    assert.equal(failedAttempts.length, 5);
+
+    // Logs and stored errors never contain tokens, the password or the body.
+    const captured = [...logs.info, ...logs.error].join('\n');
+    for (const row of rows) {
+      assert.ok(!captured.includes(row.token), 'log must not contain a token');
+    }
+    assert.ok(!captured.includes(firstConfirm.token));
+    assert.doesNotMatch(captured, /token=/);
+    assert.doesNotMatch(captured, new RegExp(password));
+    assert.doesNotMatch(captured, /Confirm your email address/);
+    assert.doesNotMatch(captured, /Reset your MapleStack password/);
+    for (const line of [...logs.error]) {
+      const entry = JSON.parse(line);
+      assert.ok(!JSON.stringify(entry).includes('outbox@example.com'));
+    }
+
+    // Restart: a new process on the same database sends due mail from the outbox.
+    const pendingConfirmToken = thirdAttempt.token;
+    const pendingResetToken = rows.find((row) => row.kind === 'reset')!.token;
+    first.outbox.stop();
+    first.db.prepare('UPDATE email_outbox SET next_attempt_at = 1').run();
+    first.db.close();
+
+    const workingSent: EmailMessage[] = [];
+    const working: Mailer = async (message) => {
+      workingSent.push(message);
+    };
+    second = createApp(config, { mailer: working });
+    await settle();
+    assert.equal(workingSent.length, 2);
+    assert.equal(outboxRows(second.db).length, 0);
+    const confirmMail = latestEmail(workingSent, 'outbox@example.com', 'confirm');
+    assert.equal(extractToken(confirmMail.text, 'confirm'), pendingConfirmToken);
+    const resetMail = latestEmail(workingSent, 'outbox@example.com', 'reset');
+    assert.equal(extractToken(resetMail.text, 'reset'), pendingResetToken);
+
+    const secondClient = createClient(second.app);
+    const confirmed = await confirmEmailWithToken(
+      secondClient,
+      pendingConfirmToken,
+      '198.51.100.183',
+    );
+    assert.equal(confirmed.status, 200);
+    const reset = await secondClient.request('/api/auth/password/reset', {
+      method: 'POST',
+      body: { token: pendingResetToken, password: 'Recovered-Pass-2026' },
+      ip: '198.51.100.184',
+    });
+    assert.equal(reset.status, 200);
+    second.outbox.stop();
+    second.db.close();
+    second = null;
+
+    // Using a confirmation link removes its queued mail; expired mail is dropped.
+    third = createApp(makeConfig(join(dir, 'expire.db')), {
+      mailer: failing,
+      outbox: { baseDelayMs: 60_000, maxDelayMs: 120_000 },
+    });
+    const thirdClient = createClient(third.app);
+    const consumeRegistered = await thirdClient.request('/api/auth/register', {
+      method: 'POST',
+      body: { email: 'consume@example.com', password },
+      ip: '198.51.100.185',
+    });
+    assert.equal(consumeRegistered.status, 201);
+    await settle();
+    const consumeRow = outboxRows(third.db)[0]!;
+    const consumed = await confirmEmailWithToken(
+      thirdClient,
+      consumeRow.token,
+      '198.51.100.186',
+    );
+    assert.equal(consumed.status, 200);
+    assert.equal(outboxRows(third.db).length, 0);
+
+    const expireRegistered = await thirdClient.request('/api/auth/register', {
+      method: 'POST',
+      body: { email: 'expire@example.com', password },
+      ip: '198.51.100.187',
+    });
+    assert.equal(expireRegistered.status, 201);
+    await settle();
+    const expireRow = outboxRows(third.db)[0]!;
+    third.db
+      .prepare('UPDATE email_outbox SET expires_at = 1, next_attempt_at = 1 WHERE id = ?')
+      .run(expireRow.id);
+    const attemptsBefore = failedAttempts.length;
+    assert.equal(await third.outbox.runDue(Date.now()), 0);
+    assert.equal(outboxRows(third.db).length, 0);
+    assert.equal(failedAttempts.length, attemptsBefore);
+  } finally {
+    first.outbox.stop();
+    try {
+      first.db.close();
+    } catch {
+      // The database may already be closed.
+    }
+    second?.outbox.stop();
+    try {
+      second?.db.close();
+    } catch {
+      // The database may already be closed.
+    }
+    third?.outbox.stop();
+    try {
+      third?.db.close();
+    } catch {
+      // The database may already be closed.
+    }
+    logs.restore();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -42,6 +42,13 @@ export interface Security {
   rateLimit(key: string, limit: number, windowMs: number): RateLimitResult;
 }
 
+function normalizeHostForProtocol(host: string, protocol: string): string {
+  const value = host.trim().toLowerCase();
+  if (protocol === 'https:' && value.endsWith(':443')) return value.slice(0, -4);
+  if (protocol === 'http:' && value.endsWith(':80')) return value.slice(0, -3);
+  return value;
+}
+
 function deriveKey(secret: string, label: string): Buffer {
   return Buffer.from(
     hkdfSync(
@@ -217,7 +224,13 @@ export function createSecurity(config: AppConfig): Security {
         const url = new URL(origin);
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
         if (config.allowedOrigins.includes(url.origin)) return true;
-        if (!host || url.host !== host) return false;
+        if (!host) return false;
+        if (
+          normalizeHostForProtocol(url.host, url.protocol) !==
+          normalizeHostForProtocol(host, url.protocol)
+        ) {
+          return false;
+        }
         // In production the site runs over HTTPS. An http:// origin on the
         // same host is a different origin and must not pass the CSRF check.
         return !config.secureCookies || url.protocol === 'https:';

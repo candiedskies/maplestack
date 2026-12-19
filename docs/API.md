@@ -7,7 +7,8 @@ The API is served by Hono from the same origin as the frontend under `/api`. In 
 - **Request bodies:** must be JSON with `Content-Type: application/json`. Parameters such as `charset=utf-8` are allowed. Other content types return `415`. Invalid JSON returns `400`. Bodies over 32 KiB return `413`.
 - **Response type:** JSON, except `GET /api/go/:id` returns a `302` redirect (or plain text `404`) and the dev-only frontend fallback returns plain text `404`.
 - **Caching:** every `/api/*` response has `Cache-Control: no-store`.
-- **Origin check:** `POST`, `PUT`, `PATCH` and `DELETE` requests must include an `Origin` header that matches the request `Host` (HTTPS only in production) or is listed in `APP_ORIGINS`. Missing or foreign origins return `403`.
+- **Origin check:** `POST`, `PUT`, `PATCH` and `DELETE` requests must include an `Origin` header that matches the request `Host` (HTTPS only in production) or is listed in `APP_ORIGINS`. Hosts are compared lowercase with default ports removed (`:443` for HTTPS, `:80` for HTTP). `APP_ORIGINS` entries are normalized the same way, must be origins with no path, query or hash, and must use `https://` in production. Missing or foreign origins return `403`.
+- **Request id and logs:** every response has an `X-Request-Id` header. The server writes one JSON log line per request with `time`, `level`, `msg: "request"`, `requestId`, `method`, `path` (no query string), `status` and `durationMs`. Unhandled errors log `msg: "Request failed"` with `requestId`, `method`, `path`, `status`, `error` and `stack`. Tokens, passwords, request bodies and email bodies are not logged.
 - **Errors:** error JSON has `{ "error": string }`. Some errors add `code` and `retryAfterSeconds`. `429` responses also set the `Retry-After` header.
 - **Unknown API paths:** `/api` and `/api/*` return `404 { "error": "Not found." }`.
 - **Security headers:** CSP (`default-src 'self'`; `base-uri 'self'`; `connect-src 'self' https://api.github.com`; `font-src 'self'`; `form-action 'self'`; `frame-ancestors 'none'`; `img-src 'self' data:`; `object-src 'none'`; `script-src 'self'`; `style-src 'self' 'unsafe-inline'`), `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`. Production adds HSTS (`max-age=31536000; includeSubDomains`). The GitHub API origin lets the Projects page sync repository stats from the browser. The production API test asserts the `connect-src` value.
@@ -42,7 +43,10 @@ The `429` error message includes a wait such as `Try again in 24h.` or `Try agai
 
 ### `GET /api/health`
 
-Returns `{ "ok": true }`.
+Runs a cheap SQLite query (`SELECT 1`).
+
+- Healthy: `200 { "ok": true }`.
+- Database query fails: `503 { "ok": false }`. The reply has no error detail or file path; the server log records the error.
 
 ### `GET /api/toplist`
 
@@ -143,7 +147,7 @@ Behavior:
 
 - Checks IP and email rate limits.
 - Creates an unverified user and a confirmation token valid for 24 hours. Does not sign the user in.
-- Sends a confirmation email with `{APP_BASE_URL}/account/confirm?token=...`.
+- Queues a confirmation email with `{APP_BASE_URL}/account/confirm?token=...` in the SQLite email outbox. The outbox sends it in the background.
 - If the email already exists, returns `409` with `An account with this email already exists. Try signing in.` and sends no email.
 
 Success `201`:
@@ -173,7 +177,7 @@ Deletes the current session row if a session cookie exists and clears the sessio
 Body: `{ "email": "owner@example.com" }`.
 
 - Rate limited by IP and email fingerprint.
-- If an unverified account exists, issues a new confirmation token (replaces any older confirmation token) and sends a new email asynchronously.
+- If an unverified account exists, issues a new confirmation token (replaces any older confirmation token and its unsent outbox mail) and queues a new email in the outbox.
 - Always returns `202` with a generic success message, whether or not the account exists or is already verified.
 
 ### `POST /api/auth/confirm`
@@ -188,7 +192,7 @@ Body: `{ "token": "<43-char base64url token>" }`.
 Body: `{ "email": "owner@example.com" }`.
 
 - Rate limited by IP and email fingerprint.
-- If an account exists, issues a new reset token (replaces any older reset token) and sends a reset email asynchronously with a link valid for 1 hour.
+- If an account exists, issues a new reset token (replaces any older reset token and its unsent outbox mail) and queues a reset email in the outbox with a link valid for 1 hour.
 - Always returns `202` with `{ "ok": true, "message": "If an account exists for that email, a reset link is on the way." }`.
 
 ### `POST /api/auth/password/reset`
@@ -504,15 +508,23 @@ Body: `{ "hidden": true }` or `{ "hidden": false }`.
 When `NODE_ENV=production`:
 
 - Non-API `GET` requests serve files from `./dist`.
-- Unknown non-API `GET` paths fall back to `./dist/index.html` so React Router can handle them.
+- Hashed files under `/assets/*` that exist get `Cache-Control: public, max-age=31536000, immutable`.
+- `index.html`, root static files and the SPA fallback get `Cache-Control: no-cache`.
+- Missing `/assets/*` paths (including `/assets` and `/assets/`) return plain text `404 Not found.` with `Cache-Control: no-store`. Missing file-like paths (the last path segment contains a dot, for example `/robots.txt` or `/missing.png`) also return `404`; they never fall back to `index.html`.
+- Only extensionless non-API `GET` paths fall back to `./dist/index.html` so React Router can handle app routes.
 - Unknown API paths still return JSON `404`.
 - The server must be started from the repository root (the static root is relative).
+
+Compression belongs at the reverse proxy. The nginx example sets `gzip on;`, `gzip_proxied any;` and `gzip_types` with `text/javascript`; brotli needs the `ngx_brotli` module. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 In development, non-API `GET` requests to the API port return plain text `MapleStack API. Run the Vite dev server for the app.` with status `404`.
 
 ## Email behavior
 
 - With `RESEND_API_KEY` set, the server sends `POST https://api.resend.com/emails` with an 8-second timeout.
-- Without a key in development, emails print to the API log as `[email:dev]` blocks with full text links.
+- Without a key in development, emails print to the API log as `[email:dev]` blocks with full text links when they are sent.
 - In production, `RESEND_API_KEY` and `EMAIL_FROM` are required at startup.
-- Email failures are logged as `[api] Could not send ... email:` and do not change the HTTP response for registration, resend or forgot requests. Check the server log if a user does not receive an email.
+- Confirmation and reset emails are stored in the `email_outbox` table in the same transaction as the auth token. The outbox sends due rows in the background, including pending rows after a restart. A row is deleted after a successful send. On failure the row stays with `attempts + 1`, `last_error` (up to 300 characters) and a retry time using backoff: 30 seconds first, doubling each attempt, capped at 15 minutes. Retries continue until the link expires; expired rows are deleted without sending.
+- A new token for the same user and purpose replaces older queued mail, and using a token or changing the password removes queued mail. Account deletion cascades outbox rows.
+- Failures log a JSON error line with `msg: "Email delivery failed; retry scheduled"`, outbox id, kind, attempts, retry delay and error message. Tokens, recipients and email bodies are not logged. Registration returns `201` and resend/forgot return generic `202` even when delivery fails.
+- Delivery is at least once: a crash between a provider accepting a message and the outbox deleting the row can send the same email twice. Each link still works once.

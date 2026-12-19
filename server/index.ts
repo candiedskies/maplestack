@@ -1,9 +1,17 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, type AppConfig } from './config.ts';
 
-const config = loadConfig();
-const { app, db } = createApp(config);
+let config: AppConfig;
+try {
+  config = loadConfig();
+} catch (error) {
+  console.error(
+    `[config] ERROR: ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exit(1);
+}
+const { app, db, outbox } = createApp(config);
 if (!config.resendApiKey && !config.isProduction) {
   console.log(
     '[email] RESEND_API_KEY is not set. Development emails print in this log.',
@@ -29,6 +37,7 @@ function shutdown(signal: string): void {
   if (closing) return;
   closing = true;
   console.log(`[maplestack] ${signal} received. Shutting down.`);
+  outbox.stop();
   server.close(() => {
     try {
       db.close();

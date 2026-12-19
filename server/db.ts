@@ -161,6 +161,21 @@ CREATE TABLE IF NOT EXISTS submissions (
 CREATE INDEX IF NOT EXISTS idx_submissions_user ON submissions(user_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_pending_target
   ON submissions(kind, target_key) WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS email_outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('confirm', 'reset')),
+  recipient TEXT NOT NULL,
+  token TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL,
+  last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_email_outbox_due ON email_outbox(next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_email_outbox_user ON email_outbox(user_id, kind);
 `;
 
 export function utcDay(ms: number): string {

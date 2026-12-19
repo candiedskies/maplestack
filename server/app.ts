@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { join, resolve } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
@@ -49,9 +50,17 @@ import {
   visibilitySchema,
 } from './validation.ts';
 import { createMailer, type EmailMessage, type Mailer } from './email.ts';
+import { logError, logInfo } from './log.ts';
+import {
+  createOutbox,
+  deleteOutboxForUser,
+  enqueueOutbox,
+  type Outbox,
+  type OutboxOptions,
+} from './outbox.ts';
 
 type SessionUser = Pick<UserRow, 'id' | 'email' | 'created_at'>;
-type AppEnv = { Variables: { user: SessionUser } };
+type AppEnv = { Variables: { user: SessionUser; requestId: string } };
 type VoteOutcome =
   | { ok: true; votes: number; myVotes: number; votedAt: string }
   | {
@@ -72,6 +81,8 @@ const RESET_TOKEN_TTL_MS = HOUR_MS;
 
 export interface CreateAppOptions {
   mailer?: Mailer;
+  staticRoot?: string;
+  outbox?: OutboxOptions;
 }
 
 type AuthTokenPurpose = 'confirm' | 'reset';
@@ -226,7 +237,11 @@ function buildDayList(days: number, now: number): string[] {
 export function createApp(
   config: AppConfig,
   options: CreateAppOptions = {},
-): { app: Hono<AppEnv>; db: ReturnType<typeof openDatabase> } {
+): {
+  app: Hono<AppEnv>;
+  db: ReturnType<typeof openDatabase>;
+  outbox: Outbox;
+} {
   const db = openDatabase(config.databasePath);
   const security = createSecurity(config);
   const sendEmail = options.mailer ?? createMailer(config);
@@ -234,6 +249,30 @@ export function createApp(
   pruneExpiredAuthTokens(db, Date.now());
 
   const app = new Hono<AppEnv>();
+
+  // One structured log line per request. The path has no query string or body,
+  // so tokens, passwords and email bodies never appear here.
+  app.use('*', async (c, next) => {
+    const requestId = randomUUID();
+    const startedAt = performance.now();
+    c.set('requestId', requestId);
+    c.header('X-Request-Id', requestId);
+    let status = 500;
+    try {
+      await next();
+      status = c.res?.status ?? 404;
+    } finally {
+      const durationMs = Math.round((performance.now() - startedAt) * 10) / 10;
+      logInfo({
+        msg: 'request',
+        requestId,
+        method: c.req.method,
+        path: c.req.path,
+        status,
+        durationMs,
+      });
+    }
+  });
 
   app.use(
     '*',
@@ -351,31 +390,50 @@ export function createApp(
     security.setSessionCookie(c, token);
   }
 
+  function authTokenTtl(purpose: AuthTokenPurpose): number {
+    return purpose === 'confirm' ? CONFIRM_TOKEN_TTL_MS : RESET_TOKEN_TTL_MS;
+  }
+
   function storeAuthToken(
     userId: string,
+    email: string,
     purpose: AuthTokenPurpose,
     token: string,
     now: number,
   ): void {
     db.prepare('DELETE FROM auth_tokens WHERE expires_at <= ?').run(now);
-    // Only the newest link for a purpose stays valid.
+    // Only the newest link for a purpose stays valid, and older queued mail
+    // for that purpose must not send an outdated link.
     db.prepare('DELETE FROM auth_tokens WHERE user_id = ? AND purpose = ?').run(
       userId,
       purpose,
     );
-    const ttl = purpose === 'confirm' ? CONFIRM_TOKEN_TTL_MS : RESET_TOKEN_TTL_MS;
+    deleteOutboxForUser(db, userId, purpose);
+    const expiresAt = now + authTokenTtl(purpose);
     db.prepare(
       'INSERT INTO auth_tokens (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
-    ).run(hashAuthToken(token), userId, purpose, now, now + ttl);
+    ).run(hashAuthToken(token), userId, purpose, now, expiresAt);
+    enqueueOutbox(db, {
+      userId,
+      kind: purpose,
+      recipient: email,
+      token,
+      now,
+      expiresAt,
+    });
   }
 
-  function issueAuthToken(userId: string, purpose: AuthTokenPurpose): string {
+  function issueAuthToken(
+    userId: string,
+    email: string,
+    purpose: AuthTokenPurpose,
+  ): void {
     const token = newAuthToken();
     const now = Date.now();
     withTransaction(db, () => {
-      storeAuthToken(userId, purpose, token, now);
+      storeAuthToken(userId, email, purpose, token, now);
     });
-    return token;
+    outbox.kick();
   }
 
   function readAuthToken(
@@ -387,20 +445,6 @@ export function createApp(
         'SELECT t.user_id, t.expires_at, u.email, u.created_at FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.purpose = ?',
       )
       .get(tokenHash, purpose) as unknown as AuthTokenRow | undefined;
-  }
-
-  async function deliverEmail(
-    message: EmailMessage,
-    label: string,
-  ): Promise<void> {
-    try {
-      await sendEmail(message);
-    } catch (error) {
-      console.error(
-        `[api] Could not send ${label} email:`,
-        error instanceof Error ? error.message : 'unknown error',
-      );
-    }
   }
 
   function confirmationEmail(email: string, token: string): EmailMessage {
@@ -422,6 +466,16 @@ export function createApp(
       html: `<p>We received a request to reset your MapleStack password:</p><p><a href="${escapeHtml(link)}">Reset your password</a></p><p>Or copy this link into your browser:<br>${escapeHtml(link)}</p><p>This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Your password will stay the same.</p><p>MapleStack</p>`,
     };
   }
+
+  const outbox = createOutbox({
+    db,
+    sendEmail,
+    buildMessage: (kind, recipient, token) =>
+      kind === 'confirm'
+        ? confirmationEmail(recipient, token)
+        : passwordResetEmail(recipient, token),
+    options: options.outbox,
+  });
 
   function readSessionUser(c: Context): SessionUser | null {
     const token = security.getSessionToken(c);
@@ -477,7 +531,18 @@ export function createApp(
   /* Health and public top list                                       */
   /* ---------------------------------------------------------------- */
 
-  app.get('/api/health', (c) => c.json({ ok: true }));
+  app.get('/api/health', (c) => {
+    try {
+      db.prepare('SELECT 1 AS ok').get();
+      return c.json({ ok: true });
+    } catch (error) {
+      logError({
+        msg: 'Health check failed',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return c.json({ ok: false }, 503);
+    }
+  });
 
   app.get('/api/toplist', (c) => {
     const voter = security.ensureVoter(c);
@@ -743,7 +808,7 @@ export function createApp(
       db.prepare(
         'INSERT INTO users (id, email, password_hash, created_at, email_verified_at) VALUES (?, ?, ?, ?, NULL)',
       ).run(userId, email, passwordHash, now);
-      storeAuthToken(userId, 'confirm', confirmToken, now);
+      storeAuthToken(userId, email, 'confirm', confirmToken, now);
       created = true;
     });
 
@@ -754,7 +819,7 @@ export function createApp(
       );
     }
 
-    await deliverEmail(confirmationEmail(email, confirmToken), 'confirmation');
+    outbox.kick();
     return c.json(
       { user: { email, createdAt: new Date(now).toISOString() } },
       201,
@@ -850,10 +915,9 @@ export function createApp(
       .prepare('SELECT id, email_verified_at FROM users WHERE email = ?')
       .get(email) as { id: string; email_verified_at: number | null } | undefined;
     if (user && user.email_verified_at === null) {
-      const token = issueAuthToken(user.id, 'confirm');
-      // Do not make the reply wait for the email service, so reply time does
-      // not show whether this email has an account.
-      void deliverEmail(confirmationEmail(email, token), 'confirmation');
+      // The outbox sends the link in the background, so reply time does not
+      // show whether this email has an account.
+      issueAuthToken(user.id, email, 'confirm');
     }
     return c.json(
       {
@@ -889,6 +953,7 @@ export function createApp(
         db.prepare(
           'DELETE FROM auth_tokens WHERE user_id = ? AND purpose = ?',
         ).run(row.user_id, 'confirm');
+        deleteOutboxForUser(db, row.user_id, 'confirm');
         db.prepare(
           'UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
         ).run(now, row.user_id);
@@ -935,8 +1000,7 @@ export function createApp(
       .prepare('SELECT id FROM users WHERE email = ?')
       .get(email) as { id: string } | undefined;
     if (user) {
-      const token = issueAuthToken(user.id, 'reset');
-      void deliverEmail(passwordResetEmail(email, token), 'password reset');
+      issueAuthToken(user.id, email, 'reset');
     }
     return c.json({ ok: true, message }, 202);
   });
@@ -991,6 +1055,7 @@ export function createApp(
         db.prepare('DELETE FROM auth_tokens WHERE user_id = ?').run(
           fresh.user_id,
         );
+        deleteOutboxForUser(db, fresh.user_id);
         db.prepare(
           'UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?',
         ).run(passwordHash, current, fresh.user_id);
@@ -1215,6 +1280,7 @@ export function createApp(
       );
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
       db.prepare('DELETE FROM auth_tokens WHERE user_id = ?').run(user.id);
+      deleteOutboxForUser(db, user.id);
     });
     issueSession(c, user.id, ipHash);
     return c.json({ ok: true });
@@ -1702,8 +1768,51 @@ export function createApp(
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   if (config.serveFrontend) {
-    app.get('*', serveStatic({ root: './dist' }));
-    app.get('*', serveStatic({ path: './dist/index.html' }));
+    const staticRoot = resolve(options.staticRoot ?? 'dist');
+    const staticFiles = serveStatic({ root: staticRoot });
+    const indexFile = serveStatic({ path: join(staticRoot, 'index.html') });
+
+    // Hashed build files never change, so browsers can keep them for a year.
+    app.get(
+      '/assets/*',
+      async (c, next) => {
+        await next();
+        c.header(
+          'Cache-Control',
+          c.res.status === 200
+            ? 'public, max-age=31536000, immutable'
+            : 'no-store',
+        );
+      },
+      staticFiles,
+      (c) => c.text('Not found.', 404),
+    );
+    app.get('/assets', (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.text('Not found.', 404);
+    });
+
+    // Root static files (favicon, robots.txt) and index.html use no-cache so
+    // browsers check for a new build. File-like paths must exist; only app
+    // routes without a file extension fall back to index.html.
+    app.get(
+      '*',
+      async (c, next) => {
+        await next();
+        c.header(
+          'Cache-Control',
+          c.res.status === 200 ? 'no-cache' : 'no-store',
+        );
+      },
+      staticFiles,
+      (c, next) => {
+        const path = c.req.path;
+        const lastSegment = path.slice(path.lastIndexOf('/') + 1);
+        if (lastSegment.includes('.')) return c.text('Not found.', 404);
+        return next();
+      },
+      indexFile,
+    );
   } else {
     app.get('*', (c) =>
       c.text('MapleStack API. Run the Vite dev server for the app.', 404),
@@ -1711,13 +1820,20 @@ export function createApp(
   }
 
   app.onError((error, c) => {
-    console.error(
-      `[api] ${c.req.method} ${c.req.path} failed:`,
-      error instanceof Error ? error.message : 'unknown error',
-    );
+    const requestId = c.get('requestId') || 'unknown';
+    logError({
+      msg: 'Request failed',
+      requestId,
+      method: c.req.method,
+      path: c.req.path,
+      status: 500,
+      error: error instanceof Error ? error.message : 'unknown error',
+      stack: error instanceof Error ? error.stack : undefined,
+    });
     c.header('Cache-Control', 'no-store');
     return c.json({ error: 'Something went wrong. Try again.' }, 500);
   });
 
-  return { app, db };
+  outbox.kick();
+  return { app, db, outbox };
 }

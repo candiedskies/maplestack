@@ -10,23 +10,25 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Runtime verified | Node `v24.22.1`, npm `11.19.1` |
 | Typecheck | Passed (`npm run typecheck`) |
 | Production build | Passed (`npm run build`) |
-| API tests | Passed (`npm test`): 14 tests, 0 failures |
+| API tests | Passed (`npm test`): 20 tests, 0 failures |
+| Server hardening | Passed: `npm run typecheck`, `npm run build`, 20 API tests, and a `npm start` smoke check with a temporary production database (invalid-config exit 1, health `200`/`503`, static cache and `404` headers, JSON logs, `SIGTERM` shutdown) |
 | Account browser checks | Passed on dev preview with a temporary database and `APP_ORIGINS`: `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirect keeping the token, add/edit/delete listing from My servers, and the staff-hidden listing flow |
 | Submission and moderation browser checks | Passed on dev preview with a temporary database and `APP_ORIGINS`: guest sign-in links, project/resource suggestion modals with validation and normalized payloads, Account Submissions, staff Moderation approve/reject with notes and filters, custom listing hide/restore/delete, seed delete absence, owner status visibility, and no horizontal overflow at 390 px and 320 px |
 | Dark theme and expired-session checks | Passed on dev preview with a temporary database: Task 7 modal, Account Submissions and staff Moderation in dark theme at 1440 px and 390 px with no horizontal overflow; expired-session submissions and moderation actions now show clear notices; mobile user note layout fixed |
 | Account settings browser checks | Passed on dev preview with a temporary database and `APP_ORIGINS`: Settings light/dark layout at 1440 px and 390 px with no horizontal overflow, password validation and focus, wrong-current-password error, successful password change, sign out, delete-account validation, wrong delete password, and confirmed deletion returning to sign in with a notice |
 | Saved UI browser checks | Passed at 390 px and 1440 px: empty, partial and full saved lists; guest saves, launch progress reload and sign-in merge; My Stack remove and step links; no horizontal overflow; dark theme; delayed account-state guard passed for signed-in and guest loads |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
-| Operations scripts | Passed on a temporary database: `npm run backup` wrote a mode-`600` copy safely while another connection held an open write transaction (the uncommitted row was excluded); `npm run backup:check` restored it to a temporary path with `integrity_check: ok`, 0 foreign-key violations and matching counts for all 11 core tables; existing targets, missing files and non-database input returned errors with exit 1 |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Task 9 are complete and committed on this branch; check `git log --oneline` for the latest commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
+| Operations scripts | Passed on a temporary database: `npm run backup` wrote a mode-`600` copy safely while another connection held an open write transaction (the uncommitted row was excluded); `npm run backup:check` restored it to a temporary path with `integrity_check: ok`, 0 foreign-key violations and matching counts for all 12 core tables (including `email_outbox`); existing targets, missing files and non-database input returned errors with exit 1 |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Tasks 9–10 are complete and committed on this branch; check `git log --oneline` for the latest commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
 | CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
-| Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress` and `submissions` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 3 Task 9. |
+| Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress`, `submissions` and `email_outbox` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 3 Task 10. |
 
 ## What was verified in code review
 
 - Read all server files, all frontend source files, styles, configs, data files and tests.
-- Ran the typecheck, production build and all API tests successfully (14 tests after Task 8).
+- Ran the typecheck, production build and all API tests successfully (20 tests after Task 10).
+- Task 10 server hardening added the SQLite health check with a failing-database test; production static caching (`/assets/*` immutable, root files and index/SPA `no-cache`), `404` for missing `/assets/*` and file-like paths with SPA fallback only for extensionless routes; strict `PORT`/`TRUST_PROXY`/`APP_ORIGINS` validation (normalized origins, `https://` in production), default-port host comparison and startup exit 1 on invalid config; JSON request logs with request id and duration plus stack traces in error logs (no tokens, passwords or email bodies); and the SQLite `email_outbox` with 30 s doubling backoff up to 15 minutes, startup resume, stale-mail cleanup and a failing-mailer test. `npm run typecheck`, `npm run build` and `npm test` passed (20 tests). A temporary-database `npm start` smoke check with production env values passed: invalid `PORT` exited 1 with `[config] ERROR:`, `/api/health` returned `200 {"ok":true}` with `Cache-Control: no-store` and `X-Request-Id`, a hashed `/assets/*.js` file returned `200` with `public, max-age=31536000, immutable`, missing assets and `/robots.txt` returned `404` with `no-store`, `/toplist` returned `200` with `no-cache`, JSON request log lines appeared, and `SIGTERM` shut the server down. The nginx and systemd examples remain unverified on a real host, and live Resend retry against the real service is unverified.
 - Task 9 operations baseline added `scripts/backup-db.ts`, `scripts/restore-check.ts`, `npm run backup` and `npm run backup:check`, a nginx reverse-proxy example, a systemd unit and `docs/DEPLOYMENT.md`. The scripts were checked on a temporary database with a live writer, an uncommitted write excluded from the backup, a full restore check of all core tables, and error paths; `npm run typecheck`, `npm run build` and `npm test` passed (14 tests). The nginx and systemd examples were not run on a real host.
 - A Task 9 fresh-eyes review added `gzip_proxied any;` and `text/javascript` to the nginx gzip settings so proxied app responses compress, set a private umask and temp-file cleanup on failure in `backup-db.ts`, skipped directories named `*.db` in `restore-check.ts`, and corrected the deployment guide wording about in-memory rate limits, `APP_SECRET` changes, cron time and service folder ownership. `npm run typecheck`, `npm run build`, `npm test` (14 tests), `npm run backup` and `npm run backup:check` passed again; the nginx example edits were not tested with nginx.
 - Task 8 review checked password change and deletion schemas, current-password and password-rule errors, session and auth-token revocation, fresh session cookie, per-account rate-limit responses, transactional deletion of owner-added listings and account data, seed-row preservation with owner links cleared, cookie clearing, Settings validation/focus, sign out and the typed-confirmation delete form. `npm run typecheck`, `npm run build` and `npm test` passed (14 tests).
@@ -165,19 +167,22 @@ The server does not load `.env` files automatically. Export variables or set the
    - `ADMIN_EMAILS` — optional comma-separated staff email allowlist for staff moderation routes. Invalid entries fail startup in development and production.
    - `DATABASE_PATH` — path on a persistent disk.
    - `TRUST_PROXY=1` — when an HTTPS reverse proxy is in front.
-   - `APP_ORIGINS` — comma-separated extra browser origins allowed for state-changing API calls if a proxy rewrites `Host`.
+   - `APP_ORIGINS` — comma-separated extra browser origins allowed for state-changing API calls if a proxy rewrites `Host`. Entries must be origins with no path, query or hash and must use `https://` in production.
+   - `PORT` must be a whole number from 1 to 65535 and `TRUST_PROXY` must be `1` or `0`; invalid values stop startup with exit code 1.
 2. Run `npm ci && npm run build`.
 3. Start with `npm start` from the repository root. `npm start` sets `NODE_ENV=production` and runs `node server/index.ts`.
-4. Check `GET /api/health` returns `{"ok":true}` over HTTPS.
+4. Check `GET /api/health` returns `200 {"ok":true}` over HTTPS. A `503 {"ok":false}` means the SQLite query failed; the response has no path or detail.
 5. Confirm cookies are `__Host-maplestack_session` / `__Host-maplestack_voter` with `Secure`, `HttpOnly`, `SameSite=Lax`.
-6. Run one app process behind the proxy. `deploy/nginx.conf.example` and `deploy/maplestack.service` are starting points; see [docs/DEPLOYMENT.md](DEPLOYMENT.md) for the single-process rule, proxy headers, timeouts and compression.
+6. Run one app process behind the proxy. `deploy/nginx.conf.example` and `deploy/maplestack.service` are starting points; see [docs/DEPLOYMENT.md](DEPLOYMENT.md) for the single-process rule, proxy headers, timeouts and compression (gzip for proxied responses; brotli needs `ngx_brotli`).
 7. Back up with `npm run backup` on a schedule (default output `backups/maplestack-<timestamp>.db`). Copy backups off-site, keep 7 daily and 4 weekly copies, and run `npm run backup:check` monthly as a restore drill. See [docs/DEPLOYMENT.md](DEPLOYMENT.md#backups) for cron, retention and restore steps.
 
-The server serves the built frontend from `./dist` and falls back to `dist/index.html` for non-API paths. Start it from the project root. `npm run preview` serves `dist` only and does not start or proxy the API.
+The server serves the built frontend from `./dist`. Hashed `/assets/*` files get immutable one-year caching; `index.html`, root files and SPA routes get `no-cache`; missing `/assets/*` and file-like paths (for example `/robots.txt`) return `404`. Only extensionless non-API paths fall back to `dist/index.html`. Start it from the project root. `npm run preview` serves `dist` only and does not start or proxy the API.
+
+Logs are JSON lines. Request lines include method, path (no query string), status, duration and request id (`X-Request-Id`); server errors include stack traces. Tokens, passwords, request bodies and email bodies are not logged. Confirmation and reset emails wait in `email_outbox` and retry with backoff until sent or until the link expires; a restart resumes pending rows.
 
 ## Manual smoke checklist after deployment
 
-- [ ] `GET /api/health` returns `{"ok":true}` with `Cache-Control: no-store`.
+- [ ] `GET /api/health` returns `200 {"ok":true}` with `Cache-Control: no-store` and an `X-Request-Id` header. A hashed `/assets/*` file returns `Cache-Control: public, max-age=31536000, immutable`; `/` and `/toplist` return `no-cache`; `/assets/missing.js` and `/robots.txt` return `404` with `no-store`.
 - [ ] `/` loads projects, filters/sort work, project modal opens and closes with `Escape` and focus returns.
 - [ ] Theme toggle switches light/dark and persists after a reload. No flash of the wrong theme on load.
 - [ ] `/resources` shows 16 resources, filters work, and launch path progress persists after reload.
@@ -203,7 +208,8 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 - [ ] On `/account` Settings, submit the empty change-password form, a mismatch, a wrong current password and a short password; confirm inline errors and focus. Change the password and confirm other sessions are signed out and this session stays signed in. Use Sign out and confirm `/account` returns to sign in, the header CTA says “Sign in”, old `/owners` URLs redirect to `/account`, and protected API calls return `401`.
 - [ ] On `/account` Settings, try deleting the account without a password, with lowercase `delete`, and with a wrong password; confirm inline errors. With a test account, confirm the password and `DELETE`; confirm the page returns to sign in with a deletion notice, `/api/account/state` returns `401`, custom listings are gone, and seed servers remain.
 - [ ] Click **Sync GitHub** on `/` and confirm it reports all 32 repos synced with no CSP errors in the console.
-- [ ] Run `npm run backup`, then `npm run backup:check -- <backup file>`. Confirm `integrity_check: ok`, 0 foreign-key violations, and core table counts that match the live database.
+- [ ] Run `npm run backup`, then `npm run backup:check -- <backup file>`. Confirm `integrity_check: ok`, 0 foreign-key violations, and core table counts (including `email_outbox`) that match the live database.
+- [ ] In the server log, confirm request lines are JSON with `requestId`, `method`, `path`, `status` and `durationMs`, and that no password, token or email body appears. With email delivery failing, confirm `Email delivery failed; retry scheduled` appears without the token and that the email arrives after the mail service recovers or the app restarts.
 - [ ] On mobile widths (320–390 px), check toasts, modal layout and table overflow.
 
 ## Known issues and next steps
@@ -212,8 +218,8 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 
 - No real `RESEND_API_KEY` or verified sender was available.
 - Tests use a fake mailer; development prints the full email and link to the API log.
-- `deliverEmail()` in `server/app.ts` catches and logs errors. Registration returns `201` and resend/forgot routes return generic `202` even when delivery fails, so check the API log for `[api] Could not send ... email`.
-- **Next step:** configure a real key and verified sender, register an account, confirm the email arrives, click the link, and test password reset.
+- Confirmation and reset emails queue in `email_outbox` and retry with backoff (30 s, doubling, 15 min cap) until sent or until the link expires; a restart resumes pending rows. Failed sends log JSON `Email delivery failed; retry scheduled` without tokens, recipients or bodies. Registration returns `201` and resend/forgot routes return generic `202` even when delivery fails.
+- **Next step:** configure a real key and verified sender, register an account, confirm the email arrives, click the link, test password reset, and test a retry by starting with an invalid key and then restarting with a valid key.
 
 ### 2. State-changing requests through a rewriting proxy
 
@@ -223,7 +229,7 @@ The server serves the built frontend from `./dist` and falls back to `dist/index
 ### 3. Missing test and tooling coverage
 
 - No frontend unit tests, E2E tests, lint or format scripts.
-- Only `server/api.test.ts` exists. It covers the main API flows, rate limits, ownership boundaries, token expiry/reuse, production config/cookie/origin checks, and Task 7 submission validation, conflicts, pending cap, owner isolation and staff review.
+- Only `server/api.test.ts` exists. It covers the main API flows, rate limits, ownership boundaries, token expiry/reuse, production config/cookie/origin checks, Task 7 submission validation, conflicts, pending cap, owner isolation and staff review, and Task 10 health failure, strict config, normalized origins, static caching/404s, structured logs and outbox retry/restart.
 - `npm run preview` serves `dist` without the API. Use `npm start` for a full production check.
 
 ### 4. In-memory rate limits

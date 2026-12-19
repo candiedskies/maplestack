@@ -22,6 +22,7 @@ const CORE_TABLES = [
   'saved_items',
   'launch_progress',
   'submissions',
+  'email_outbox',
 ] as const;
 
 function newestBackup(backupDir: string): string | null {

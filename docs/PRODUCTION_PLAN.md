@@ -225,12 +225,12 @@ Delete:
 - [x] Update `.env.example` with `ADMIN_EMAILS` and notes for the new production setup.
 
 ### Task 10: Server hardening
-- [ ] `/api/health` runs a cheap SQLite query, returns `200 { ok: true }` or `503 { ok: false }` without leaking paths; add a failing-database test.
-- [ ] In production static serving, set immutable caching for hashed `/assets/*`, `Cache-Control: no-cache` for `index.html`, return `404` for missing `/assets/*` and file-like paths, and keep SPA fallback only for app routes. Document proxy compression. Add tests.
-- [ ] Normalize `APP_ORIGINS` in config, require `https` origins in production, validate `PORT` strictly, and compare origins with default ports handled. Add tests.
-- [ ] Fail startup on invalid config values in production. Keep dev defaults working.
-- [ ] Add structured request logs (method, path, status, duration, request id) and include stack traces in server error logs. Do not log tokens, passwords or email bodies.
-- [ ] Add a SQLite email outbox with retry for confirmation and reset emails so restart does not lose fire-and-forget sends. On failure keep retrying with backoff and log without exposing tokens. Add tests with a failing mailer.
+- [x] `/api/health` runs a cheap SQLite query, returns `200 { ok: true }` or `503 { ok: false }` without leaking paths; add a failing-database test.
+- [x] In production static serving, set immutable caching for hashed `/assets/*`, `Cache-Control: no-cache` for `index.html`, return `404` for missing `/assets/*` and file-like paths, and keep SPA fallback only for app routes. Document proxy compression. Add tests.
+- [x] Normalize `APP_ORIGINS` in config, require `https` origins in production, validate `PORT` strictly, and compare origins with default ports handled. Add tests.
+- [x] Fail startup on invalid config values in production. Keep dev defaults working.
+- [x] Add structured request logs (method, path, status, duration, request id) and include stack traces in server error logs. Do not log tokens, passwords or email bodies.
+- [x] Add a SQLite email outbox with retry for confirmation and reset emails so restart does not lose fire-and-forget sends. On failure keep retrying with backoff and log without exposing tokens. Add tests with a failing mailer.
 
 ### Task 11: Frontend resilience, accessibility and discovery
 - [ ] Add lazy-loaded route pages with `Suspense` fallback and a root error boundary with reload/recover actions.

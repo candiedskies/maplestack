@@ -43,10 +43,66 @@ function loadAdminEmails(raw: string | undefined): string[] {
   return [...new Set(values)];
 }
 
-function parsePort(raw: string | undefined): number | null {
-  if (!raw) return null;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 1 && value <= 65535 ? value : null;
+function loadPort(raw: string | undefined, isProduction: boolean): number {
+  const value = raw?.trim();
+  if (!value) return isProduction ? 3000 : 8787;
+  if (!/^\d+$/.test(value)) {
+    throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+  return port;
+}
+
+function loadTrustProxy(
+  raw: string | undefined,
+  isProduction: boolean,
+  isLoopback: boolean,
+): boolean {
+  if (raw === undefined) return !isProduction && isLoopback;
+  const value = raw.trim();
+  if (value === '1') return true;
+  if (value === '0') return false;
+  throw new Error('TRUST_PROXY must be 1 or 0.');
+}
+
+function loadAllowedOrigins(
+  raw: string | undefined,
+  isProduction: boolean,
+): string[] {
+  const origins = new Set<string>();
+  for (const entry of (raw ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)) {
+    let url: URL;
+    try {
+      url = new URL(entry);
+    } catch {
+      throw new Error(
+        'APP_ORIGINS must be a comma-separated list of origins, for example https://maplestack.example.',
+      );
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error('APP_ORIGINS entries must start with http:// or https://.');
+    }
+    if (url.username || url.password) {
+      throw new Error('APP_ORIGINS entries must not include a user name or password.');
+    }
+    if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+      throw new Error(
+        'APP_ORIGINS entries must be origins, like https://maplestack.example, with no path, query or hash.',
+      );
+    }
+    if (isProduction && url.protocol !== 'https:') {
+      throw new Error('APP_ORIGINS entries must use https in production.');
+    }
+    // url.origin lowercases the host and removes default ports like :443.
+    origins.add(url.origin);
+  }
+  return [...origins];
 }
 
 function readDevSecret(path: string): string {
@@ -120,20 +176,14 @@ function loadAppSecret(
 export function loadConfig(): AppConfig {
   const env = process.env;
   const isProduction = env.NODE_ENV === 'production';
-  const port = parsePort(env.PORT) ?? (isProduction ? 3000 : 8787);
+  const port = loadPort(env.PORT, isProduction);
   const host = env.HOST?.trim() || (isProduction ? '0.0.0.0' : '127.0.0.1');
   const databasePath = resolve(env.DATABASE_PATH?.trim() || 'data/maplestack.db');
   const appSecret = loadAppSecret(env.APP_SECRET, isProduction, databasePath);
   const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
   // In dev the API binds to loopback and only the Vite proxy can reach it.
-  const trustProxy =
-    env.TRUST_PROXY !== undefined
-      ? env.TRUST_PROXY === '1'
-      : !isProduction && isLoopback;
-  const allowedOrigins = (env.APP_ORIGINS ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const trustProxy = loadTrustProxy(env.TRUST_PROXY, isProduction, isLoopback);
+  const allowedOrigins = loadAllowedOrigins(env.APP_ORIGINS, isProduction);
   const adminEmails = loadAdminEmails(env.ADMIN_EMAILS);
   const cookiePrefix = isProduction ? '__Host-' : '';
   const appBaseUrl = loadAppBaseUrl(env.APP_BASE_URL, isProduction);
