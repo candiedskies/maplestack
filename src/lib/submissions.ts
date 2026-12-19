@@ -104,16 +104,13 @@ export function submissionDetail(
       : typeof payload.url === 'string'
         ? payload.url
         : targetKey;
-  const category =
-    typeof payload.category === 'string' ? payload.category : '';
+  const category = typeof payload.category === 'string' ? payload.category : '';
   return [reference, category].filter(Boolean).join(' · ');
 }
 
 export function submissionSummary(payload: Record<string, unknown>): string {
   const value =
-    typeof payload.summary === 'string'
-      ? payload.summary
-      : payload.description;
+    typeof payload.summary === 'string' ? payload.summary : payload.description;
   return typeof value === 'string' ? value : '';
 }
 

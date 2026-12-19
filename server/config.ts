@@ -31,10 +31,7 @@ function loadAdminEmails(raw: string | undefined): string[] {
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
   for (const value of values) {
-    if (
-      value.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-    ) {
+    if (value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
       throw new Error(
         'ADMIN_EMAILS must be a comma-separated list of valid email addresses.',
       );
@@ -86,12 +83,20 @@ function loadAllowedOrigins(
       );
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      throw new Error('APP_ORIGINS entries must start with http:// or https://.');
+      throw new Error(
+        'APP_ORIGINS entries must start with http:// or https://.',
+      );
     }
     if (url.username || url.password) {
-      throw new Error('APP_ORIGINS entries must not include a user name or password.');
+      throw new Error(
+        'APP_ORIGINS entries must not include a user name or password.',
+      );
     }
-    if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+    if (
+      (url.pathname !== '/' && url.pathname !== '') ||
+      url.search ||
+      url.hash
+    ) {
       throw new Error(
         'APP_ORIGINS entries must be origins, like https://maplestack.example, with no path, query or hash.',
       );
@@ -178,9 +183,12 @@ export function loadConfig(): AppConfig {
   const isProduction = env.NODE_ENV === 'production';
   const port = loadPort(env.PORT, isProduction);
   const host = env.HOST?.trim() || (isProduction ? '0.0.0.0' : '127.0.0.1');
-  const databasePath = resolve(env.DATABASE_PATH?.trim() || 'data/maplestack.db');
+  const databasePath = resolve(
+    env.DATABASE_PATH?.trim() || 'data/maplestack.db',
+  );
   const appSecret = loadAppSecret(env.APP_SECRET, isProduction, databasePath);
-  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  const isLoopback =
+    host === '127.0.0.1' || host === 'localhost' || host === '::1';
   // In dev the API binds to loopback and only the Vite proxy can reach it.
   const trustProxy = loadTrustProxy(env.TRUST_PROXY, isProduction, isLoopback);
   const allowedOrigins = loadAllowedOrigins(env.APP_ORIGINS, isProduction);
@@ -201,7 +209,11 @@ export function loadConfig(): AppConfig {
       'EMAIL_FROM is required in production. Use an address on your verified sending domain, for example MapleStack <noreply@maplestack.example>.',
     );
   }
-  if (!/^[^\s@]+@[^\s@]+$/.test(emailFrom.replace(/^.*</, '').replace(/>$/, '').trim())) {
+  if (
+    !/^[^\s@]+@[^\s@]+$/.test(
+      emailFrom.replace(/^.*</, '').replace(/>$/, '').trim(),
+    )
+  ) {
     throw new Error('EMAIL_FROM must include a valid email address.');
   }
 

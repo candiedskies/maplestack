@@ -3,10 +3,7 @@ import { ChevronDown, Send, X } from 'lucide-react';
 import { PROJECT_CATEGORIES } from '../data/projects';
 import { RESOURCE_CATEGORIES } from '../data/resources';
 import { ApiError } from '../lib/api';
-import {
-  normalizeGitHubRepo,
-  normalizeResourceUrl,
-} from '../lib/submissions';
+import { normalizeGitHubRepo, normalizeResourceUrl } from '../lib/submissions';
 import type {
   ProjectCategory,
   ResourceCategory,
@@ -283,7 +280,9 @@ export function SubmissionModal({
                   maxLength={300}
                   aria-invalid={Boolean(errors.repo)}
                   aria-describedby={
-                    errors.repo ? 'submission-repo-error' : 'submission-repo-hint'
+                    errors.repo
+                      ? 'submission-repo-error'
+                      : 'submission-repo-hint'
                   }
                 />
                 {errors.repo ? (
@@ -440,10 +439,7 @@ export function SubmissionModal({
                 </span>
               </div>
               {errors.description ? (
-                <span
-                  className="field-error"
-                  id="submission-description-error"
-                >
+                <span className="field-error" id="submission-description-error">
                   {errors.description}
                 </span>
               ) : null}
@@ -463,7 +459,9 @@ export function SubmissionModal({
               maxLength={500}
               aria-invalid={Boolean(errors.notes)}
               aria-describedby={
-                errors.notes ? 'submission-notes-error' : 'submission-notes-hint'
+                errors.notes
+                  ? 'submission-notes-error'
+                  : 'submission-notes-hint'
               }
             />
             <div className="field-meta">

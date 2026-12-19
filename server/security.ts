@@ -44,7 +44,8 @@ export interface Security {
 
 function normalizeHostForProtocol(host: string, protocol: string): string {
   const value = host.trim().toLowerCase();
-  if (protocol === 'https:' && value.endsWith(':443')) return value.slice(0, -4);
+  if (protocol === 'https:' && value.endsWith(':443'))
+    return value.slice(0, -4);
   if (protocol === 'http:' && value.endsWith(':80')) return value.slice(0, -3);
   return value;
 }
@@ -104,7 +105,10 @@ export function createSecurity(config: AppConfig): Security {
       const oldest = hits[0] ?? now;
       return {
         allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((oldest + windowMs - now) / 1000)),
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil((oldest + windowMs - now) / 1000),
+        ),
       };
     }
     hits.push(now);

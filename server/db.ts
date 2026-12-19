@@ -199,9 +199,9 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
 }
 
 function migrateServersTable(db: DatabaseSync): void {
-  const columns = db
-    .prepare('PRAGMA table_info(servers)')
-    .all() as unknown as { name: string }[];
+  const columns = db.prepare('PRAGMA table_info(servers)').all() as unknown as {
+    name: string;
+  }[];
   const hasVerified = columns.some((column) => column.name === 'verified');
   const hasHiddenAt = columns.some((column) => column.name === 'hidden_at');
   if (!hasVerified && hasHiddenAt) return;

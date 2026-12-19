@@ -10,7 +10,9 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Runtime verified | Node `v24.22.1`, npm `11.19.1` |
 | Typecheck | Passed (`npm run typecheck`) |
 | Production build | Passed (`npm run build`, with separate lazy chunks for ProjectsPage, ResourcesPage, TopListPage, AccountPage, LegalPage and NotFoundPage) |
-| API tests | Passed (`npm test`): 20 tests, 0 failures |
+| Lint and format | Passed (`npm run lint`: 0 errors; `npm run format:check`: all matched files formatted) |
+| API tests | Passed (`npm test`): 21 tests, 0 failures |
+| Browser smoke tests | Passed (`npm run test:e2e`): 12 Playwright Chromium tests with a temporary database and JSONL fake mail sink (public routes at 1440 px and 390 px, legacy `/owners` token redirects, theme toggle, project modal deep link, guest saves and progress, sign-up/confirm with guest merge, sign-out/sign-in, listing add/edit/delete, staff hide/restore, suggestion review and account deletion); no real Resend or GitHub request |
 | Legal and trust pages | Passed: `npm run typecheck`, `npm run build`, `npm test` (20 tests), a temporary-database production `npm start` smoke check (`200` `text/html` with `no-cache`, the SPA shell and the CSP header for `/privacy` and `/terms`) and dev-preview browser checks for `/privacy` and `/terms` (titles, canonical URLs, `index, follow` robots, 8 privacy and 10 terms sections with matching table-of-contents links, `#saved-items` anchor navigation, Privacy-to-Terms link, footer legal/contact links, Account legal note links, dark theme, single-line contact email at 390 px, 44 px coarse-pointer links including footer and Account note, and no horizontal overflow at 1440 px and 390 px). Screenshots of Privacy at 1440 px, Terms in dark theme at 390 px and Account at 390 px were reviewed. The contact address is a placeholder. |
 | Frontend resilience and discovery | Passed: typecheck, build, 20 API tests, a temporary-database `npm start` smoke check (`APP_BASE_URL` replaced in `/`, `/robots.txt` and `/sitemap.xml`; `/og-image.png` `200 image/png` 9563 bytes; `/account/confirm?token=...` and unknown route return the SPA shell with `no-cache`), and dev-preview browser checks with a temporary database for lazy routes, the initial `Suspense` fallback, `?project=` deep link, not-found page, skip link, modal `inert`, ARIA top-list table and coarse-pointer touch targets. The browser check found the modal labeled bookmark button at 39 px on touch; a coarse-pointer `min-height: 44px` rule fixed it and the re-check measured 44 px. |
 | Server hardening | Passed: `npm run typecheck`, `npm run build`, 20 API tests, and a `npm start` smoke check with a temporary production database (invalid-config exit 1, health `200`/`503`, static cache and `404` headers, JSON logs, `SIGTERM` shutdown) |
@@ -21,13 +23,14 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Saved UI browser checks | Passed at 390 px and 1440 px: empty, partial and full saved lists; guest saves, launch progress reload and sign-in merge; My Stack remove and step links; no horizontal overflow; dark theme; delayed account-state guard passed for signed-in and guest loads |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
 | Operations scripts | Passed on a temporary database: `npm run backup` wrote a mode-`600` copy safely while another connection held an open write transaction (the uncommitted row was excluded); `npm run backup:check` restored it to a temporary path with `integrity_check: ok`, 0 foreign-key violations and matching counts for all 12 core tables (including `email_outbox`); existing targets, missing files and non-database input returned errors with exit 1 |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Tasks 9–12 are complete and committed on this branch; check `git log --oneline` for the latest commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
-| CI | `.github/workflows/ci.yml` runs `npm ci`, typecheck, build, tests and `npm audit --omit=dev` on pushes and pull requests. `package.json` requires Node `>=24`. |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Tasks 9–13 are complete on this branch; check `git log --oneline` for the latest commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
+| CI | `.github/workflows/ci.yml` runs `npm ci`, lint, format check, typecheck, build, 21 API tests, Playwright Chromium browser tests and `npm audit --omit=dev` on pushes and pull requests. The workflow has not been run remotely from this workspace; the same checks passed locally. `package.json` requires Node `>=24`. |
 | Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress`, `submissions` and `email_outbox` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 3 Task 12. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 3 Task 13. |
 
 ## What was verified in code review
 
+- Task 13 automated checks and documentation added ESLint 10 with typescript-eslint, React Hooks and React Refresh rules, Prettier, and 12 serial Playwright Chromium smoke tests. `package.json` aliases `typescript` to `@typescript/typescript6` for the typescript-eslint 6.0 API and `@typescript/native` to TypeScript 7 for `tsc`; `npm ci` passes without peer flags. `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` and `npm test` (21 tests, 0 failures) passed. `npm run test:e2e` passed all 12 tests against `scripts/e2e-server.ts` with development cookies/headers, a temporary database under `/tmp/maplestack-e2e`, a JSONL fake mail sink and no real Resend or GitHub request: public routes at 1440 px and 390 px had no horizontal overflow; old `/owners/confirm` and `/owners/reset` links redirected to `/account*` and kept their tokens; the theme toggle persisted after reload; the `?project=` deep link opened and closed the project modal; guest saves and launch progress persisted locally and merged into the new account with guest keys cleared; sign-up confirmation used the captured email link; sign-out and sign-in worked; the owner added and edited a listing; staff hid and restored it; the owner submitted a suggestion and staff approved it with a note visible on `/account`; the owner deleted the listing and then the account, after which `/api/account/state` returned `401`. The E2E server and `globalTeardown` removed the temporary directory. Two API checks were added for guest-merge isolation and the confirmed-staff gate. All local Markdown links and heading anchors resolved.
 - A Task 12 fresh-eyes review replaced the hard-coded contact addresses in legal text with `CONTACT_EMAIL` interpolation, removed an internal development-mailer detail from the privacy policy, refined the staff-note and vote-limit wording, changed the Account legal-note coarse links to `inline-flex` so the sentence stays inline, added a 44 px coarse target for the legal contact email, moved `scroll-margin-top` from the section headings to the section anchors so table-of-contents navigation clears the sticky header, and added a `LegalPage` hash effect so direct section links work after lazy mounting. The README chunk count now says six route pages. `npm run typecheck`, `npm run build` and `npm test` (20 tests) passed. A dev-preview browser re-check with a temporary database confirmed the updated legal text and rendered contact email; direct `/privacy#saved-items` placed the section at 88 px below the top and the clicked table-of-contents link placed it at 96 px; mobile `/terms#reports` placed it at 8 px; the legal contact and table-of-contents links measured 44 px on coarse pointers; and the Account legal note kept its Terms/Privacy links `inline-flex` at 44 px with no horizontal overflow at 390 px. The temporary dev servers and database were removed afterward.
 - Task 12 legal and trust pages added `/privacy` and `/terms` through lazy `LegalPage.tsx` and `src/data/legal.ts`, with footer links to both pages and `mailto:contact@maplestack.example`, an Account page legal note with Terms, Privacy and Report abuse links, `src/styles/legal.css`, responsive one-column layout, 44 px coarse-pointer links, dark-theme surfaces, MIT `LICENSE` and `license: MIT` in `package.json`/`package-lock.json`. `npm run typecheck`, `npm run build` and `npm test` passed (20 tests). A temporary-database production `npm start` smoke check returned `200` `text/html` with `no-cache`, the SPA shell and the CSP header for `/privacy` and `/terms`. Dev-preview browser checks with a temporary database passed: `/privacy` and `/terms` set titles, canonical URLs and `index, follow` robots; 8 privacy and 10 terms sections matched their table-of-contents links; clicking the third table-of-contents link moved to `#saved-items`; the Privacy-to-Terms link and footer links worked; `/account` showed the legal note with Terms, Privacy and Report abuse links; Privacy at 1440 px and Terms dark at 390 px and Account at 390 px had no horizontal overflow; dark legal surfaces used the dark panel tokens; the contact email fit on one line at 390 px after its font size was set to 14.5 px; and coarse-pointer legal table-of-contents, footer and Account note links measured 44 px. Screenshots of Privacy at 1440 px, Terms in dark theme at 390 px and Account at 390 px were reviewed. The temporary dev servers and database were removed afterward.
 - A Task 11 fresh-eyes review removed the unreachable outer `Suspense` boundary (the inner `RouteFallback` in `Layout` handles lazy pages), moved response body reads inside the API timeout/abort handler so aborts after headers still map to `aborted`/`timeout`, added `role="presentation"` to the top-list `.server-facts` wrapper so cells are direct row children, updated a stale static-serving comment and removed a duplicated HANDOFF sentence. `npm run typecheck`, `npm run build` and `npm test` (20 tests) passed. A dev-preview browser re-check with a temporary database confirmed the delayed `ProjectsPage` still shows `Loading page…` inside `main#main` with the header rendered, 12 project card links load, and the top list still has one `role="table"`, 7 column headers, 6 data rows with 7 cells each and `role="presentation"` on `.server-facts`.
@@ -119,6 +122,7 @@ Copy these files and folders:
 src/
 server/
 scripts/
+tests/
 deploy/
 public/
 docs/
@@ -128,6 +132,10 @@ CHANGELOG.md
 LICENSE
 package.json
 package-lock.json
+eslint.config.js
+.prettierrc.json
+.prettierignore
+playwright.config.ts
 index.html
 vite.config.ts
 tsconfig.json
@@ -145,6 +153,9 @@ data/             # local DB, WAL files, .dev-secret
 .env / .env.*     # real secrets (keep .env.example)
 screenshots/
 backups/          # database backups contain account data
+test-results/
+playwright-report/
+blob-report/
 ```
 
 If you need to migrate existing data, stop the API first, then copy `data/maplestack.db` together with any `-wal` and `-shm` files. Keep the same `APP_SECRET` if signed voter cookies and rate-limit fingerprints should stay stable. Otherwise export code only and let the API create and seed a fresh database.
@@ -192,6 +203,7 @@ Logs are JSON lines. Request lines include method, path (no query string), statu
 
 ## Manual smoke checklist after deployment
 
+- [ ] Run the automated browser smoke suite (`npm run test:e2e`) against the built app first; it uses its own temporary database and fake mailer. Use this checklist for staging-specific checks, real email and production behavior.
 - [ ] `GET /api/health` returns `200 {"ok":true}` with `Cache-Control: no-store` and an `X-Request-Id` header. A hashed `/assets/*` file returns `Cache-Control: public, max-age=31536000, immutable`; `/` and `/toplist` return `no-cache`; `/assets/missing.js` returns `404` with `no-store`. `/robots.txt` and `/sitemap.xml` return `200` `no-cache` with the public origin from `APP_BASE_URL`, and `/robots.txt` disallows `/account` and `/api/`. `/og-image.png` returns `200 image/png`.
 - [ ] In a browser, confirm lazy page loads show the loading fallback and succeed, `/?project=<repo>` opens the project modal directly, an unknown path shows the not-found page with working links, and the first `Tab` press reveals the skip link. Open a modal and confirm the page behind it is `inert` and `Escape` closes it and restores focus. On mobile/touch, confirm the top-list table reads with row/column labels and small controls are at least 44 px.
 - [ ] Open `/privacy` and `/terms` directly and from both footer links. Confirm titles, content sections, table-of-contents anchors, the cross-link and `mailto:` contact links work at 390 px and 1440 px in light and dark themes. On `/account`, confirm the legal note links to Terms, Privacy and Report abuse, and replace the placeholder contact address with a monitored mailbox before launch.
@@ -202,7 +214,7 @@ Logs are JSON lines. Request lines include method, path (no query string), statu
 - [ ] A second vote or vote click during cooldown shows the cooldown message and does not increment.
 - [ ] Visit link goes to `/api/go/:id` and redirects with `302` to the server website.
 - [ ] Register with an email you control. In development, copy the confirmation link from the API log; in production, confirm the email arrives through Resend. The link uses `/account/confirm?token=...`.
-- [ ] Open `/owners/confirm?token=bad` and confirm it redirects to `/account/confirm?token=bad` and keeps the token. Confirm an email, sign in and note the header CTA says “My account”. Add a listing from `/account`; the listing is live on `/toplist` at once; no DNS record or Verified badge exists.
+- [ ] Open `/owners/confirm?token=bad` and confirm it redirects to `/account/confirm?token=bad` and keeps the token. Confirm an email, sign in and note the header CTA says “My account”. Add a listing from `/account`; the listing is live on `/toplist` at once; no DNS verification or Verified badge exists.
 - [ ] Open analytics: 7/30/90-day ranges switch, loading/error/retry states work, table is in UTC.
 - [ ] Make `/api/account/state` fail: `/account` shows “Could not load your account.” with a working **Try again** button. On `/` and `/resources`, confirm bookmark and launch-progress controls stay disabled, early clicks write no guest storage or API writes, and the launch path shows the retry message.
 - [ ] Delay `/api/account/state` (for example in browser network throttling). Confirm bookmark and launch-progress controls stay disabled while the response is pending, early clicks write no guest storage or API writes, and controls unlock after a `200` account state or `401` guest response.
@@ -238,10 +250,12 @@ Logs are JSON lines. Request lines include method, path (no query string), statu
 - `POST`/`PUT`/`PATCH`/`DELETE` require an `Origin` header matching `Host` (HTTPS in production) or an origin listed in `APP_ORIGINS`.
 - Through a tunnel or preview proxy that rewrites `Host`, set `APP_ORIGINS` to the public origin. Task 5 browser auth and listing checks, Task 6 saved-item/progress checks, Task 7 submission/moderation checks and Task 8 account-settings checks passed with the preview origin in `APP_ORIGINS`; preview-origin voting is still unverified.
 
-### 3. Missing test and tooling coverage
+### 3. Remaining test and tooling gaps
 
-- No frontend unit tests, E2E tests, lint or format scripts.
-- Only `server/api.test.ts` exists. It covers the main API flows, rate limits, ownership boundaries, token expiry/reuse, production config/cookie/origin checks, Task 7 submission validation, conflicts, pending cap, owner isolation and staff review, and Task 10 health failure, strict config, normalized origins, static caching/discovery templates, structured logs and outbox retry/restart. Task 11 and Task 12 UI checks were done in a browser and are recorded above; they are not automated tests yet.
+- There are no frontend unit tests. `npm test` has 21 API tests, and `npm run test:e2e` has 12 serial Playwright Chromium smoke tests covering the main flows. The browser suite runs Chromium only, with one worker, because it uses one temporary database and one fake mail sink.
+- The GitHub Actions workflow has not been run remotely from this workspace. The local commands match its steps; run it on push or pull request before relying on CI.
+- Lint uses the TypeScript 6.0 API through the `typescript` npm alias (`@typescript/typescript6`) because typescript-eslint does not support TypeScript 7 yet. `@typescript/native` provides TypeScript 7 for `tsc`. Keep both aliases when updating TypeScript; do not replace the `typescript` alias with TypeScript 7 directly.
+- Earlier Task 11 and Task 12 UI checks were manual browser checks and are recorded above; the automated E2E suite now covers the main user flows, but not every manual check.
 - `npm run preview` serves `dist` without the API. Use `npm start` for a full production check.
 
 ### 4. In-memory rate limits

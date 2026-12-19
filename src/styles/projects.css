@@ -183,7 +183,10 @@
   border-radius: 20px;
   background: var(--panel);
   box-shadow: 0 4px 0 rgba(93, 59, 30, 0.14);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .project-card-link {
@@ -422,7 +425,10 @@
   border-radius: 50%;
   background: var(--panel-soft);
   color: var(--brown);
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .project-card:hover .meta-arrow {
@@ -477,7 +483,11 @@
   width: 280px;
   height: 280px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 236, 170, 0.35), transparent 68%);
+  background: radial-gradient(
+    circle,
+    rgba(255, 236, 170, 0.35),
+    transparent 68%
+  );
   pointer-events: none;
 }
 

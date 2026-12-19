@@ -246,11 +246,11 @@ Delete:
 - [x] Add a repository LICENSE and update README footer/legal copy.
 
 ### Task 13: Automated checks and documentation
-- [ ] Add ESLint and Prettier dev dependencies, configs, and `lint` / `format:check` scripts; run them in CI.
-- [ ] Add Playwright smoke tests: public routes at 390 px and 1440 px, theme toggle, project modal deep link, guest saves/progress, sign-up/confirm flow with a deterministic test mail sink, sign-in, add/edit/delete listing, staff hide/restore, submission review and account deletion. Use temporary databases and a fake mailer; never call real Resend or GitHub.
-- [ ] Add API tests for all new routes and failure cases in the Review focus list.
-- [ ] Update all docs: README (routes, features, env, scripts, project structure, testing), AGENTS (architecture, invariants, account features, no-DNS rule, admin env, known issues), CHANGELOG, docs/API.md (all new routes/payloads, removed claim/verify routes, tag behavior), docs/HANDOFF.md (status, export/deploy, smoke checklist, remove DNS launch gate), .env.example.
-- [ ] Check: all docs links and anchors resolve; CI passes.
+- [x] Add ESLint and Prettier dev dependencies, configs, and `lint` / `format:check` scripts; run them in CI.
+- [x] Add Playwright smoke tests: public routes at 390 px and 1440 px, theme toggle, project modal deep link, guest saves/progress, sign-up/confirm flow with a deterministic test mail sink, sign-in, add/edit/delete listing, staff hide/restore, submission review and account deletion. Use temporary databases and a fake mailer; never call real Resend or GitHub.
+- [x] Add API tests for all new routes and failure cases in the Review focus list.
+- [x] Update all docs: README (routes, features, env, scripts, project structure, testing), AGENTS (architecture, invariants, account features, no-DNS rule, admin env, known issues), CHANGELOG, docs/API.md (all new routes/payloads, removed claim/verify routes, tag behavior), docs/HANDOFF.md (status, export/deploy, smoke checklist, remove DNS launch gate), .env.example.
+- [x] Check: all docs links and anchors resolve; CI passes. (Local checks match the workflow; the GitHub Actions run is unverified until push.)
 
 ## Phase 4 — Launch gate
 

@@ -1,5 +1,11 @@
 import { lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
 import { AccountProvider } from './context/AccountContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
@@ -39,10 +45,7 @@ function OwnersRedirect() {
   const location = useLocation();
   const target = location.pathname.replace(/^\/owners/, '/account');
   return (
-    <Navigate
-      to={`${target}${location.search}${location.hash}`}
-      replace
-    />
+    <Navigate to={`${target}${location.search}${location.hash}`} replace />
   );
 }
 

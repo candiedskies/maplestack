@@ -48,6 +48,7 @@ export function createMailer(config: AppConfig): Mailer {
         `Email service request failed: ${
           error instanceof Error ? error.name : 'network error'
         }`,
+        { cause: error },
       );
     }
 

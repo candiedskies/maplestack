@@ -1,9 +1,4 @@
-import {
-  ArrowUpRight,
-  Check,
-  ExternalLink,
-  X,
-} from 'lucide-react';
+import { ArrowUpRight, Check, ExternalLink, X } from 'lucide-react';
 import { CATEGORY_KEY, STATUS_LABEL } from '../data/projects';
 import {
   formatDate,

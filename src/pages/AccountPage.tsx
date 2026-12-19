@@ -314,7 +314,6 @@ export function AccountPage() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-
   useEffect(() => {
     if (!isConfirmRoute) {
       // Reset so browser Back or a later link is not stuck in a loading state.
@@ -476,7 +475,8 @@ export function AccountPage() {
         setResendError(null);
         setAwaitingEmail({
           email: cleanEmail,
-          message: 'We sent a confirmation link to your email. Open the link to activate your account and sign in.',
+          message:
+            'We sent a confirmation link to your email. Open the link to activate your account and sign in.',
         });
         showToast('Account created. Check your email to confirm it.');
         return;
@@ -793,7 +793,9 @@ export function AccountPage() {
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          onClick={() => navigate('/account', { replace: true })}
+                          onClick={() =>
+                            navigate('/account', { replace: true })
+                          }
                         >
                           <ArrowLeft size={15} aria-hidden="true" />
                           Back to sign in
@@ -944,7 +946,10 @@ export function AccountPage() {
           ) : !user ? (
             awaitingEmail ? (
               <div className="auth-shell">
-                <section className="auth-card" aria-labelledby="check-email-title">
+                <section
+                  className="auth-card"
+                  aria-labelledby="check-email-title"
+                >
                   <header className="auth-head">
                     <span className="eyebrow">
                       <Mail size={13} aria-hidden="true" /> Check your email
@@ -956,9 +961,10 @@ export function AccountPage() {
                     <p className="auth-note">
                       <Mail size={15} aria-hidden="true" />
                       <span>
-                        The link is sent to <strong>{awaitingEmail.email}</strong>.
-                        It works once and expires in 24 hours. Check your spam
-                        folder if you do not see it.
+                        The link is sent to{' '}
+                        <strong>{awaitingEmail.email}</strong>. It works once
+                        and expires in 24 hours. Check your spam folder if you
+                        do not see it.
                       </span>
                     </p>
                     {resendNotice ? (
@@ -988,9 +994,7 @@ export function AccountPage() {
                         ) : (
                           <RefreshCw size={15} aria-hidden="true" />
                         )}
-                        {resendBusy
-                          ? 'Sending…'
-                          : 'Resend confirmation email'}
+                        {resendBusy ? 'Sending…' : 'Resend confirmation email'}
                       </button>
                       <button
                         type="button"
@@ -1013,209 +1017,215 @@ export function AccountPage() {
               </div>
             ) : (
               <div className="auth-shell">
-              <section className="auth-card" aria-labelledby="auth-title">
-                <header className="auth-head">
-                  <span className="eyebrow">Account</span>
-                  <h2 id="auth-title">
-                    {authMode === 'login'
-                      ? 'Sign in to your account'
-                      : authMode === 'register'
-                        ? 'Create an account'
-                        : 'Forgot your password?'}
-                  </h2>
-                  <p>
-                    {authMode === 'login'
-                      ? 'Sign in to manage your listings and view analytics.'
-                      : authMode === 'register'
-                        ? 'Use an email address and a password of at least 12 characters. We will email you a confirmation link.'
-                        : 'Enter your account email. We will send a one-time reset link that expires in 1 hour.'}
-                  </p>
-                </header>
-
-                <div
-                  className="auth-tabs"
-                  role="group"
-                  aria-label="Account action"
-                >
-                  <button
-                    type="button"
-                    className={`auth-tab${authMode !== 'register' ? ' active' : ''}`}
-                    aria-pressed={authMode !== 'register'}
-                    aria-disabled={authBusy ? 'true' : undefined}
-                    onClick={() => {
-                      if (authBusy) return;
-                      setAuthMode('login');
-                      setPassword('');
-                      setAuthError(null);
-                      setAuthNotice(null);
-                    }}
-                  >
-                    Sign in
-                  </button>
-                  <button
-                    type="button"
-                    className={`auth-tab${authMode === 'register' ? ' active' : ''}`}
-                    aria-pressed={authMode === 'register'}
-                    aria-disabled={authBusy ? 'true' : undefined}
-                    onClick={() => {
-                      if (authBusy) return;
-                      setAuthMode('register');
-                      setPassword('');
-                      setAuthError(null);
-                      setAuthNotice(null);
-                    }}
-                  >
-                    Create account
-                  </button>
-                </div>
-
-                <form className="auth-form" onSubmit={handleAuth} noValidate>
-                  {authError ? (
-                    <p className="form-alert" id="auth-error" role="alert">
-                      {authError.text}
+                <section className="auth-card" aria-labelledby="auth-title">
+                  <header className="auth-head">
+                    <span className="eyebrow">Account</span>
+                    <h2 id="auth-title">
+                      {authMode === 'login'
+                        ? 'Sign in to your account'
+                        : authMode === 'register'
+                          ? 'Create an account'
+                          : 'Forgot your password?'}
+                    </h2>
+                    <p>
+                      {authMode === 'login'
+                        ? 'Sign in to manage your listings and view analytics.'
+                        : authMode === 'register'
+                          ? 'Use an email address and a password of at least 12 characters. We will email you a confirmation link.'
+                          : 'Enter your account email. We will send a one-time reset link that expires in 1 hour.'}
                     </p>
-                  ) : null}
-                  {authNotice ? (
-                    <p className="form-notice" role="status">
-                      {authNotice}
-                    </p>
-                  ) : null}
+                  </header>
 
-                  <div className="field">
-                    <label htmlFor="owner-email">Email</label>
-                    <input
-                      ref={emailRef}
-                      id="owner-email"
-                      type="email"
-                      value={email}
-                      onChange={(event) => {
-                        setEmail(event.target.value);
-                        if (authError) setAuthError(null);
-                        if (authNotice) setAuthNotice(null);
+                  <div
+                    className="auth-tabs"
+                    role="group"
+                    aria-label="Account action"
+                  >
+                    <button
+                      type="button"
+                      className={`auth-tab${authMode !== 'register' ? ' active' : ''}`}
+                      aria-pressed={authMode !== 'register'}
+                      aria-disabled={authBusy ? 'true' : undefined}
+                      onClick={() => {
+                        if (authBusy) return;
+                        setAuthMode('login');
+                        setPassword('');
+                        setAuthError(null);
+                        setAuthNotice(null);
                       }}
-                      placeholder="you@your-server.com"
-                      autoComplete="email"
-                      maxLength={254}
-                      aria-invalid={
-                        authError?.field === 'email' ? true : undefined
-                      }
-                      aria-describedby={
-                        authError?.field === 'email' ? 'auth-error' : undefined
-                      }
-                    />
+                    >
+                      Sign in
+                    </button>
+                    <button
+                      type="button"
+                      className={`auth-tab${authMode === 'register' ? ' active' : ''}`}
+                      aria-pressed={authMode === 'register'}
+                      aria-disabled={authBusy ? 'true' : undefined}
+                      onClick={() => {
+                        if (authBusy) return;
+                        setAuthMode('register');
+                        setPassword('');
+                        setAuthError(null);
+                        setAuthNotice(null);
+                      }}
+                    >
+                      Create account
+                    </button>
                   </div>
 
-                  {authMode !== 'forgot' ? (
+                  <form className="auth-form" onSubmit={handleAuth} noValidate>
+                    {authError ? (
+                      <p className="form-alert" id="auth-error" role="alert">
+                        {authError.text}
+                      </p>
+                    ) : null}
+                    {authNotice ? (
+                      <p className="form-notice" role="status">
+                        {authNotice}
+                      </p>
+                    ) : null}
+
                     <div className="field">
-                      <label htmlFor="owner-password">Password</label>
+                      <label htmlFor="owner-email">Email</label>
                       <input
-                        ref={passwordRef}
-                        id="owner-password"
-                        type="password"
-                        value={password}
+                        ref={emailRef}
+                        id="owner-email"
+                        type="email"
+                        value={email}
                         onChange={(event) => {
-                          setPassword(event.target.value);
+                          setEmail(event.target.value);
                           if (authError) setAuthError(null);
+                          if (authNotice) setAuthNotice(null);
                         }}
-                        placeholder={
-                          authMode === 'login'
-                            ? 'Your password'
-                            : 'At least 12 characters'
-                        }
-                        autoComplete={
-                          authMode === 'login'
-                            ? 'current-password'
-                            : 'new-password'
-                        }
-                        maxLength={128}
+                        placeholder="you@your-server.com"
+                        autoComplete="email"
+                        maxLength={254}
                         aria-invalid={
-                          authError?.field === 'password' ? true : undefined
+                          authError?.field === 'email' ? true : undefined
                         }
                         aria-describedby={
-                          authError?.field === 'password'
-                            ? 'auth-error owner-password-hint'
-                            : 'owner-password-hint'
+                          authError?.field === 'email'
+                            ? 'auth-error'
+                            : undefined
                         }
                       />
-                      <span className="field-hint" id="owner-password-hint">
-                        {authMode === 'login'
-                          ? 'Use the password you signed up with.'
-                          : '12–128 characters. Do not reuse a password from another site.'}
-                      </span>
                     </div>
-                  ) : null}
 
-                  {authMode === 'register' ? (
-                    <p className="auth-note">
-                      <Info size={14} aria-hidden="true" />
-                      <span>
-                        We email a confirmation link before your account is
-                        active. The link works once and expires in 24 hours.
-                      </span>
-                    </p>
-                  ) : null}
+                    {authMode !== 'forgot' ? (
+                      <div className="field">
+                        <label htmlFor="owner-password">Password</label>
+                        <input
+                          ref={passwordRef}
+                          id="owner-password"
+                          type="password"
+                          value={password}
+                          onChange={(event) => {
+                            setPassword(event.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder={
+                            authMode === 'login'
+                              ? 'Your password'
+                              : 'At least 12 characters'
+                          }
+                          autoComplete={
+                            authMode === 'login'
+                              ? 'current-password'
+                              : 'new-password'
+                          }
+                          maxLength={128}
+                          aria-invalid={
+                            authError?.field === 'password' ? true : undefined
+                          }
+                          aria-describedby={
+                            authError?.field === 'password'
+                              ? 'auth-error owner-password-hint'
+                              : 'owner-password-hint'
+                          }
+                        />
+                        <span className="field-hint" id="owner-password-hint">
+                          {authMode === 'login'
+                            ? 'Use the password you signed up with.'
+                            : '12–128 characters. Do not reuse a password from another site.'}
+                        </span>
+                      </div>
+                    ) : null}
 
-                  <button
-                    type="submit"
-                    className="btn btn-primary auth-submit"
-                    aria-disabled={authBusy ? 'true' : undefined}
-                    aria-busy={authBusy ? 'true' : undefined}
-                  >
-                    {authBusy ? (
-                      <Loader2 size={16} className="spin" aria-hidden="true" />
+                    {authMode === 'register' ? (
+                      <p className="auth-note">
+                        <Info size={14} aria-hidden="true" />
+                        <span>
+                          We email a confirmation link before your account is
+                          active. The link works once and expires in 24 hours.
+                        </span>
+                      </p>
+                    ) : null}
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary auth-submit"
+                      aria-disabled={authBusy ? 'true' : undefined}
+                      aria-busy={authBusy ? 'true' : undefined}
+                    >
+                      {authBusy ? (
+                        <Loader2
+                          size={16}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : authMode === 'forgot' ? (
+                        <Mail size={16} aria-hidden="true" />
+                      ) : (
+                        <ShieldCheck size={16} aria-hidden="true" />
+                      )}
+                      {authBusy
+                        ? authMode === 'login'
+                          ? 'Signing in…'
+                          : authMode === 'register'
+                            ? 'Creating account…'
+                            : 'Sending…'
+                        : authMode === 'login'
+                          ? 'Sign in'
+                          : authMode === 'register'
+                            ? 'Create account'
+                            : 'Send reset link'}
+                    </button>
+
+                    {authMode === 'login' ? (
+                      <div className="auth-links">
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() => {
+                            if (authBusy) return;
+                            setAuthMode('forgot');
+                            setAuthError(null);
+                            setAuthNotice(null);
+                            setPassword('');
+                          }}
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
                     ) : authMode === 'forgot' ? (
-                      <Mail size={16} aria-hidden="true" />
-                    ) : (
-                      <ShieldCheck size={16} aria-hidden="true" />
-                    )}
-                    {authBusy
-                      ? authMode === 'login'
-                        ? 'Signing in…'
-                        : authMode === 'register'
-                          ? 'Creating account…'
-                          : 'Sending…'
-                      : authMode === 'login'
-                        ? 'Sign in'
-                        : authMode === 'register'
-                          ? 'Create account'
-                          : 'Send reset link'}
-                  </button>
-
-                  {authMode === 'login' ? (
-                    <div className="auth-links">
-                      <button
-                        type="button"
-                        className="text-btn"
-                        onClick={() => {
-                          if (authBusy) return;
-                          setAuthMode('forgot');
-                          setAuthError(null);
-                          setAuthNotice(null);
-                          setPassword('');
-                        }}
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                  ) : authMode === 'forgot' ? (
-                    <div className="auth-links">
-                      <button
-                        type="button"
-                        className="text-btn"
-                        onClick={() => {
-                          if (authBusy) return;
-                          setAuthMode('login');
-                          setAuthError(null);
-                          setAuthNotice(null);
-                        }}
-                      >
-                        <ArrowLeft size={14} aria-hidden="true" />
-                        Back to sign in
-                      </button>
-                    </div>
-                  ) : null}
-                </form>
-              </section>
+                      <div className="auth-links">
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() => {
+                            if (authBusy) return;
+                            setAuthMode('login');
+                            setAuthError(null);
+                            setAuthNotice(null);
+                          }}
+                        >
+                          <ArrowLeft size={14} aria-hidden="true" />
+                          Back to sign in
+                        </button>
+                      </div>
+                    ) : null}
+                  </form>
+                </section>
               </div>
             )
           ) : (
@@ -1304,7 +1314,10 @@ export function AccountPage() {
                                     className="inline-link"
                                   >
                                     Visit site
-                                    <ExternalLink size={12} aria-hidden="true" />
+                                    <ExternalLink
+                                      size={12}
+                                      aria-hidden="true"
+                                    />
                                   </a>
                                 </>
                               )}
@@ -1376,7 +1389,9 @@ export function AccountPage() {
                                         void handleDelete(server.id);
                                       }
                                     }}
-                                    aria-disabled={busyAction ? 'true' : undefined}
+                                    aria-disabled={
+                                      busyAction ? 'true' : undefined
+                                    }
                                     aria-busy={deleteBusy ? 'true' : undefined}
                                   >
                                     {deleteBusy ? (
@@ -1396,7 +1411,9 @@ export function AccountPage() {
                                     onClick={() => {
                                       if (!busyAction) setConfirmDeleteId(null);
                                     }}
-                                    aria-disabled={busyAction ? 'true' : undefined}
+                                    aria-disabled={
+                                      busyAction ? 'true' : undefined
+                                    }
                                     autoFocus
                                   >
                                     Cancel
@@ -1411,7 +1428,9 @@ export function AccountPage() {
                                       setConfirmDeleteId(server.id);
                                     }
                                   }}
-                                  aria-disabled={busyAction ? 'true' : undefined}
+                                  aria-disabled={
+                                    busyAction ? 'true' : undefined
+                                  }
                                 >
                                   <Trash2 size={13} aria-hidden="true" />
                                   Remove listing

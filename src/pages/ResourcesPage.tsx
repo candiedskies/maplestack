@@ -62,9 +62,7 @@ export function ResourcesPage() {
   const [resetting, setResetting] = useState(false);
   const [stepError, setStepError] = useState<string | null>(null);
   const [submissionOpen, setSubmissionOpen] = useState(false);
-  const [submissionNotice, setSubmissionNotice] = useState<string | null>(
-    null,
-  );
+  const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
 
   const doneCount = LAUNCH_STEPS.filter((step) =>
     doneSteps.includes(step.id),
@@ -167,9 +165,9 @@ export function ResourcesPage() {
               The <span className="highlight">field kit.</span>
             </h1>
             <p className="resources-hero-lede">
-              Guides, tools and good company for building your own Maple
-              world. Every link points to source code or public docs — never
-              game files.
+              Guides, tools and good company for building your own Maple world.
+              Every link points to source code or public docs — never game
+              files.
             </p>
             <div className="hero-chips">
               <span className="hero-chip">
@@ -276,10 +274,7 @@ export function ResourcesPage() {
                                   className="path-link"
                                 >
                                   {link.label}
-                                  <ArrowUpRight
-                                    size={12}
-                                    aria-hidden="true"
-                                  />
+                                  <ArrowUpRight size={12} aria-hidden="true" />
                                 </Link>
                               ) : (
                                 <a
@@ -290,10 +285,7 @@ export function ResourcesPage() {
                                   className="path-link"
                                 >
                                   {link.label}
-                                  <ArrowUpRight
-                                    size={12}
-                                    aria-hidden="true"
-                                  />
+                                  <ArrowUpRight size={12} aria-hidden="true" />
                                 </a>
                               ),
                             )}
@@ -392,7 +384,9 @@ export function ResourcesPage() {
                     aria-pressed={category === item}
                   >
                     {item}
-                    <span className="pill-count">{categoryCounts[item] ?? 0}</span>
+                    <span className="pill-count">
+                      {categoryCounts[item] ?? 0}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -422,9 +416,7 @@ export function ResourcesPage() {
                     return (
                       <article className="resource-card" key={resource.id}>
                         <div className="resource-top">
-                          <span
-                            className={`resource-icon icon-${categoryKey}`}
-                          >
+                          <span className={`resource-icon icon-${categoryKey}`}>
                             <Icon size={18} aria-hidden="true" />
                           </span>
                           <div className="resource-top-actions">
@@ -504,8 +496,8 @@ export function ResourcesPage() {
                 <span className="rule-num">03</span>
                 <h3>Keep it independent.</h3>
                 <p>
-                  MapleStory and its assets belong to Nexon. MapleStack is a
-                  fan project with no affiliation, sponsorship or endorsement.
+                  MapleStory and its assets belong to Nexon. MapleStack is a fan
+                  project with no affiliation, sponsorship or endorsement.
                 </p>
               </div>
             </div>

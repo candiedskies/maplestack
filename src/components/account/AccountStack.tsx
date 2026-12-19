@@ -1,11 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  ArrowUpRight,
-  Check,
-  Loader2,
-  X,
-} from 'lucide-react';
+import { ArrowUpRight, Check, Loader2, X } from 'lucide-react';
 import { useAccount } from '../../context/AccountContext';
 import { PROJECTS_BY_REPO } from '../../data/projects';
 import { LAUNCH_STEPS, RESOURCES } from '../../data/resources';
@@ -21,19 +16,9 @@ interface AccountStackProps {
   onAuthFailure: (err: unknown) => Promise<boolean>;
 }
 
-export function AccountStack({
-  onNotify,
-  onAuthFailure,
-}: AccountStackProps) {
-  const {
-    saved,
-    progress,
-    removeItem,
-    setStep,
-    clearStep,
-    loading,
-    ready,
-  } = useAccount();
+export function AccountStack({ onNotify, onAuthFailure }: AccountStackProps) {
+  const { saved, progress, removeItem, setStep, clearStep, loading, ready } =
+    useAccount();
   const blocked = loading || !ready;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +84,10 @@ export function AccountStack({
   }
 
   return (
-    <section className="owner-section stack-section" aria-labelledby="stack-title">
+    <section
+      className="owner-section stack-section"
+      aria-labelledby="stack-title"
+    >
       <div className="owner-section-head">
         <div>
           <span className="eyebrow">My Stack</span>
@@ -166,7 +154,11 @@ export function AccountStack({
                       aria-busy={busy ? 'true' : undefined}
                     >
                       {busy ? (
-                        <Loader2 size={13} className="spin" aria-hidden="true" />
+                        <Loader2
+                          size={13}
+                          className="spin"
+                          aria-hidden="true"
+                        />
                       ) : (
                         <X size={13} aria-hidden="true" />
                       )}
@@ -179,7 +171,10 @@ export function AccountStack({
           )}
         </article>
 
-        <article className="stack-panel" aria-labelledby="stack-resources-title">
+        <article
+          className="stack-panel"
+          aria-labelledby="stack-resources-title"
+        >
           <header className="stack-panel-head">
             <div className="stack-panel-title">
               <h3 id="stack-resources-title">Saved resources</h3>
@@ -226,7 +221,11 @@ export function AccountStack({
                       aria-busy={busy ? 'true' : undefined}
                     >
                       {busy ? (
-                        <Loader2 size={13} className="spin" aria-hidden="true" />
+                        <Loader2
+                          size={13}
+                          className="spin"
+                          aria-hidden="true"
+                        />
                       ) : (
                         <X size={13} aria-hidden="true" />
                       )}

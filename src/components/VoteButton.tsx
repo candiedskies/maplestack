@@ -21,9 +21,7 @@ export function VoteButton({
   busy = false,
   onVote,
 }: VoteButtonProps) {
-  const eligibleAt = votedAt
-    ? new Date(votedAt).getTime() + cooldownMs
-    : 0;
+  const eligibleAt = votedAt ? new Date(votedAt).getTime() + cooldownMs : 0;
   const cooling = eligibleAt > now;
   const remaining = cooling
     ? timeUntil(new Date(eligibleAt).toISOString(), now)
@@ -54,7 +52,9 @@ export function VoteButton({
       }}
       aria-disabled={busy ? 'true' : undefined}
       aria-busy={busy ? 'true' : undefined}
-      aria-label={busy ? `Casting vote for ${serverName}` : `Vote for ${serverName}`}
+      aria-label={
+        busy ? `Casting vote for ${serverName}` : `Vote for ${serverName}`
+      }
     >
       <Plus size={15} strokeWidth={2.8} aria-hidden="true" />
       {busy ? 'Voting…' : 'Vote +1'}

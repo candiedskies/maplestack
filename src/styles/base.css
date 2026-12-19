@@ -1,10 +1,14 @@
 :root {
   color-scheme: light;
 
-  --font-display: 'Fredoka Variable', 'Fredoka', ui-rounded, system-ui, sans-serif;
-  --font-body: 'Nunito Variable', 'Nunito', ui-sans-serif, system-ui, sans-serif;
-  --font-pixel: 'Pixelify Sans Variable', 'Pixelify Sans', ui-monospace, monospace;
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  --font-display:
+    'Fredoka Variable', 'Fredoka', ui-rounded, system-ui, sans-serif;
+  --font-body:
+    'Nunito Variable', 'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --font-pixel:
+    'Pixelify Sans Variable', 'Pixelify Sans', ui-monospace, monospace;
+  --font-mono:
+    'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
 
   /* Maple palette */
   --text: #402a18;
@@ -59,7 +63,11 @@ body {
   min-width: 300px;
   background-color: var(--bg);
   background-image:
-    radial-gradient(760px 300px at 88% -10px, rgba(255, 214, 102, 0.4), transparent 70%),
+    radial-gradient(
+      760px 300px at 88% -10px,
+      rgba(255, 214, 102, 0.4),
+      transparent 70%
+    ),
     linear-gradient(180deg, var(--sky) 0%, #e2f4fb 190px, var(--bg) 440px);
   background-repeat: no-repeat;
   color: var(--text);
@@ -318,7 +326,10 @@ main:focus {
   font-weight: 500;
   line-height: 1.2;
   color: var(--text-soft);
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .nav-link:hover {
@@ -357,7 +368,10 @@ main:focus {
   background: linear-gradient(180deg, #fffdf7 0%, #f7ead0 100%);
   color: var(--brown);
   box-shadow: 0 3px 0 var(--brown-edge);
-  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease,
+    background 0.14s ease;
 }
 
 .theme-toggle:hover {
@@ -390,7 +404,11 @@ main:focus {
   white-space: nowrap;
   text-decoration: none;
   box-shadow: 0 4px 0 var(--brown-edge);
-  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease, background 0.14s ease;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease,
+    filter 0.14s ease,
+    background 0.14s ease;
 }
 
 .btn svg {
@@ -506,7 +524,12 @@ main:focus {
   background: var(--panel);
   color: var(--text-soft);
   box-shadow: 0 2px 0 rgba(93, 59, 30, 0.14);
-  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease,
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
 }
 
 .bookmark-btn:hover {
@@ -782,7 +805,9 @@ main:focus {
   line-height: 1.4;
   color: var(--text);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .search-box input::placeholder {
@@ -884,7 +909,11 @@ main:focus {
   line-height: 1.2;
   color: var(--text-soft);
   white-space: nowrap;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .pill:hover {

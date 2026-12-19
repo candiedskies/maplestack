@@ -15,7 +15,9 @@ const SECRET = 'test-app-secret-0123456789abcdefghijklmnopqrstuvwxyz';
 const BASE = 'http://localhost:8787';
 
 interface TestApp {
-  app: { request(input: string, init?: RequestInit): Response | Promise<Response> };
+  app: {
+    request(input: string, init?: RequestInit): Response | Promise<Response>;
+  };
   db: ReturnType<typeof createApp>['db'];
   sent: EmailMessage[];
   cleanup: () => void;
@@ -342,12 +344,18 @@ test('public API, exact JSON content type and origin checks', async () => {
     ]) {
       const bad = await client.request('/api/auth/register', {
         method: 'POST',
-        body: { email: 'type@example.com', password: 'Correct-Horse-Battery-9' },
+        body: {
+          email: 'type@example.com',
+          password: 'Correct-Horse-Battery-9',
+        },
         contentType,
         ip: `198.51.100.${contentType.length + 40}`,
       });
       assert.equal(bad.status, 415, `rejects ${contentType}`);
-      assert.equal((await readJson<{ error: string }>(bad)).error, 'Send a JSON request body.');
+      assert.equal(
+        (await readJson<{ error: string }>(bad)).error,
+        'Send a JSON request body.',
+      );
     }
 
     const invalidJson = await client.request('/api/auth/register', {
@@ -359,7 +367,10 @@ test('public API, exact JSON content type and origin checks', async () => {
 
     const withCharset = await client.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'charset@example.com', password: 'Correct-Horse-Battery-9' },
+      body: {
+        email: 'charset@example.com',
+        password: 'Correct-Horse-Battery-9',
+      },
       contentType: 'application/json; charset=utf-8',
       ip: '198.51.100.62',
     });
@@ -402,7 +413,10 @@ test('rate limits trust the rightmost forwarded address', async () => {
     assert.equal(blocked.status, 429);
     const retryAfter = Number(blocked.headers.get('retry-after'));
     assert.ok(retryAfter > 0);
-    const blockedBody = await readJson<{ error: string; retryAfterSeconds: number }>(blocked);
+    const blockedBody = await readJson<{
+      error: string;
+      retryAfterSeconds: number;
+    }>(blocked);
     assert.equal(blockedBody.retryAfterSeconds, retryAfter);
     assert.match(blockedBody.error, /Try again in \d+h( \d+m)?\.$/);
     assert.doesNotMatch(blockedBody.error, /60m/);
@@ -471,7 +485,10 @@ test('accounts: email confirmation, login, logout and state guards', async () =>
 
     const blockedLogin = await client.request('/api/auth/login', {
       method: 'POST',
-      body: { email: 'owner1@example.com', password: 'Correct-Horse-Battery-9' },
+      body: {
+        email: 'owner1@example.com',
+        password: 'Correct-Horse-Battery-9',
+      },
       ip: '198.51.100.28',
     });
     assert.equal(blockedLogin.status, 403);
@@ -556,7 +573,10 @@ test('accounts: email confirmation, login, logout and state guards', async () =>
 
     const login = await client.request('/api/auth/login', {
       method: 'POST',
-      body: { email: 'OWNER1@example.com', password: 'Correct-Horse-Battery-9' },
+      body: {
+        email: 'OWNER1@example.com',
+        password: 'Correct-Horse-Battery-9',
+      },
       ip: '198.51.100.27',
     });
     assert.equal(login.status, 200);
@@ -581,8 +601,11 @@ test('account saved items, launch progress and guest merge', async () => {
       401,
     );
     assert.equal(
-      (await anonymous.request('/api/account/progress/pick-base', { method: 'PUT' }))
-        .status,
+      (
+        await anonymous.request('/api/account/progress/pick-base', {
+          method: 'PUT',
+        })
+      ).status,
       401,
     );
     assert.equal(
@@ -614,21 +637,24 @@ test('account saved items, launch progress and guest merge', async () => {
     const projectPath = `/api/account/saved/project/${encodeURIComponent('P0nk/Cosmic')}`;
     const addedProject = await first.request(projectPath, { method: 'PUT' });
     assert.equal(addedProject.status, 200);
-    assert.deepEqual(
-      (await readJson<AccountStateShape>(addedProject)).saved,
-      { projects: ['P0nk/Cosmic'], resources: [] },
+    assert.deepEqual((await readJson<AccountStateShape>(addedProject)).saved, {
+      projects: ['P0nk/Cosmic'],
+      resources: [],
+    });
+    assert.equal(
+      (await first.request(projectPath, { method: 'PUT' })).status,
+      200,
     );
-    assert.equal((await first.request(projectPath, { method: 'PUT' })).status, 200);
 
     const addedResource = await first.request(
       '/api/account/saved/resource/cosmic-handbook',
       { method: 'PUT' },
     );
     assert.equal(addedResource.status, 200);
-    assert.deepEqual(
-      (await readJson<AccountStateShape>(addedResource)).saved,
-      { projects: ['P0nk/Cosmic'], resources: ['cosmic-handbook'] },
-    );
+    assert.deepEqual((await readJson<AccountStateShape>(addedResource)).saved, {
+      projects: ['P0nk/Cosmic'],
+      resources: ['cosmic-handbook'],
+    });
 
     const addedLateStep = await first.request('/api/account/progress/launch', {
       method: 'PUT',
@@ -659,7 +685,10 @@ test('account saved items, launch progress and guest merge', async () => {
       '/api/account/saved/resource/not-a-resource',
       `/api/account/saved/unknown/${encodeURIComponent('P0nk/Cosmic')}`,
     ]) {
-      assert.equal((await first.request(path, { method: 'DELETE' })).status, 400);
+      assert.equal(
+        (await first.request(path, { method: 'DELETE' })).status,
+        400,
+      );
     }
     assert.equal(
       (
@@ -670,7 +699,14 @@ test('account saved items, launch progress and guest merge', async () => {
       ).status,
       404,
     );
-    assert.equal((await first.request('/api/account/progress/not-a-step', { method: 'DELETE' })).status, 400);
+    assert.equal(
+      (
+        await first.request('/api/account/progress/not-a-step', {
+          method: 'DELETE',
+        })
+      ).status,
+      400,
+    );
 
     const removedResource = await first.request(
       '/api/account/saved/resource/cosmic-handbook',
@@ -685,12 +721,16 @@ test('account saved items, launch progress and guest merge', async () => {
       method: 'DELETE',
     });
     assert.equal(clearedStep.status, 200);
-    assert.deepEqual((await readJson<AccountStateShape>(clearedStep)).progress, [
-      'own-data',
-    ]);
+    assert.deepEqual(
+      (await readJson<AccountStateShape>(clearedStep)).progress,
+      ['own-data'],
+    );
     assert.equal(
-      (await first.request('/api/account/progress/launch', { method: 'DELETE' }))
-        .status,
+      (
+        await first.request('/api/account/progress/launch', {
+          method: 'DELETE',
+        })
+      ).status,
       200,
     );
 
@@ -708,7 +748,9 @@ test('account saved items, launch progress and guest merge', async () => {
     );
     assert.deepEqual(secondInitial.saved, { projects: [], resources: [] });
     assert.deepEqual(secondInitial.progress, []);
-    await second.request('/api/account/saved/resource/openstory', { method: 'PUT' });
+    await second.request('/api/account/saved/resource/openstory', {
+      method: 'PUT',
+    });
     await second.request('/api/account/progress/pick-base', { method: 'PUT' });
     const firstAfterSecond = await readJson<AccountStateShape>(
       await first.request('/api/account/state'),
@@ -750,7 +792,10 @@ test('account saved items, launch progress and guest merge', async () => {
       body: mergeBody,
     });
     assert.equal(repeatMerge.status, 200);
-    assert.deepEqual(await readJson<AccountStateShape>(repeatMerge), firstMerged);
+    assert.deepEqual(
+      await readJson<AccountStateShape>(repeatMerge),
+      firstMerged,
+    );
 
     const unionMerge = await merger.request('/api/account/merge', {
       method: 'POST',
@@ -762,12 +807,22 @@ test('account saved items, launch progress and guest merge', async () => {
     });
     assert.equal(unionMerge.status, 200);
     const unioned = await readJson<AccountStateShape>(unionMerge);
-    assert.deepEqual(unioned.saved.projects, ['P0nk/Cosmic', 'Hucaru/Valhalla']);
-    assert.deepEqual(unioned.saved.resources, [
-      'cosmic-handbook',
-      'openstory',
+    assert.deepEqual(unioned.saved.projects, [
+      'P0nk/Cosmic',
+      'Hucaru/Valhalla',
     ]);
+    assert.deepEqual(unioned.saved.resources, ['cosmic-handbook', 'openstory']);
     assert.deepEqual(unioned.progress, ['pick-base', 'launch']);
+
+    // A guest merge updates only the signed-in account, never another account.
+    const firstAfterMerge = await readJson<AccountStateShape>(
+      await first.request('/api/account/state'),
+    );
+    assert.deepEqual(firstAfterMerge.saved, {
+      projects: ['P0nk/Cosmic'],
+      resources: [],
+    });
+    assert.deepEqual(firstAfterMerge.progress, ['own-data']);
 
     const emptyMerge = await merger.request('/api/account/merge', {
       method: 'POST',
@@ -805,13 +860,16 @@ test('account saved items, launch progress and guest merge', async () => {
     );
     assert.equal(withSubmission.submissions.length, 1);
     assert.equal(withSubmission.submissions[0]?.targetKey, 'P0nk/Cosmic');
-    assert.deepEqual(withSubmission.submissions[0]?.payload, { name: 'Cosmic' });
+    assert.deepEqual(withSubmission.submissions[0]?.payload, {
+      name: 'Cosmic',
+    });
 
     db.prepare('DELETE FROM users WHERE id = ?').run(firstUser.id);
     const count = (table: string) =>
       Number(
         (
-          db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`)
+          db
+            .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`)
             .get(firstUser.id) as { count: number }
         ).count,
       );
@@ -869,7 +927,9 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     const listAfterCreate = await readJson<{ servers: PublicServerShape[] }>(
       await owner.request('/api/toplist'),
     );
-    assert.ok(listAfterCreate.servers.some((item) => item.id === customServer.id));
+    assert.ok(
+      listAfterCreate.servers.some((item) => item.id === customServer.id),
+    );
     assert.ok(listAfterCreate.servers.every((item) => !('verified' in item)));
 
     const duplicate = await owner.request('/api/servers', {
@@ -882,18 +942,28 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.doesNotMatch(duplicateError, /claim/i);
 
     // Owners can edit their own listing and tags are trimmed, deduped and capped at 4.
-    const edited = await owner.request(`/api/account/servers/${customServer.id}`, {
-      method: 'PATCH',
-      body: {
-        name: 'Maple Test Edited',
-        website: 'https://maple-test-1.example',
-        version: 'v92',
-        era: 'postbb',
-        rates: '2x EXP',
-        description: 'An edited test server with a new version and rates.',
-        tags: [' Classic ', 'classic', '1x', 'Social', 'Extra', 'x'.repeat(25)],
+    const edited = await owner.request(
+      `/api/account/servers/${customServer.id}`,
+      {
+        method: 'PATCH',
+        body: {
+          name: 'Maple Test Edited',
+          website: 'https://maple-test-1.example',
+          version: 'v92',
+          era: 'postbb',
+          rates: '2x EXP',
+          description: 'An edited test server with a new version and rates.',
+          tags: [
+            ' Classic ',
+            'classic',
+            '1x',
+            'Social',
+            'Extra',
+            'x'.repeat(25),
+          ],
+        },
       },
-    });
+    );
     assert.equal(edited.status, 200);
     const editedServer = await readJson<PublicServerShape>(edited);
     assert.equal(editedServer.id, customServer.id);
@@ -901,7 +971,10 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.equal(editedServer.version, 'v92');
     assert.equal(editedServer.era, 'postbb');
     assert.equal(editedServer.rates, '2x EXP');
-    assert.equal(editedServer.description, 'An edited test server with a new version and rates.');
+    assert.equal(
+      editedServer.description,
+      'An edited test server with a new version and rates.',
+    );
     assert.deepEqual(editedServer.tags, ['Classic', '1x', 'Social', 'Extra']);
     assert.equal('verified' in editedServer, false);
     const longKeptTag = await owner.request(
@@ -917,10 +990,13 @@ test('listings, analytics, votes and ownership boundaries', async () => {
     assert.equal(secondListing.status, 201);
     const secondServer = await readJson<PublicServerShape>(secondListing);
 
-    const duplicateEdit = await owner.request(`/api/account/servers/${customServer.id}`, {
-      method: 'PATCH',
-      body: { ...listingDraft(1), website: secondServer.website },
-    });
+    const duplicateEdit = await owner.request(
+      `/api/account/servers/${customServer.id}`,
+      {
+        method: 'PATCH',
+        body: { ...listingDraft(1), website: secondServer.website },
+      },
+    );
     assert.equal(duplicateEdit.status, 409);
     assert.match(
       (await readJson<{ error: string }>(duplicateEdit)).error,
@@ -971,7 +1047,8 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       await visitor.request('/api/toplist'),
     );
     const votesBefore =
-      listBefore.servers.find((item) => item.id === customServer.id)?.votes ?? 0;
+      listBefore.servers.find((item) => item.id === customServer.id)?.votes ??
+      0;
 
     const view = await visitor.request('/api/toplist/view', { method: 'POST' });
     assert.equal(view.status, 200);
@@ -992,7 +1069,9 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       { method: 'POST' },
     );
     assert.equal(repeatVote.status, 429);
-    const repeatBody = await readJson<{ error: string; code: string }>(repeatVote);
+    const repeatBody = await readJson<{ error: string; code: string }>(
+      repeatVote,
+    );
     assert.equal(repeatBody.code, 'cooldown');
     assert.match(repeatBody.error, /Try again in 24h\.$/);
     assert.doesNotMatch(repeatBody.error, /60m/);
@@ -1024,20 +1103,28 @@ test('listings, analytics, votes and ownership boundaries', async () => {
       '198.51.100.42',
     );
     assert.equal(
-      (await other.request(`/api/account/servers/${customServer.id}/analytics?days=30`))
-        .status,
+      (
+        await other.request(
+          `/api/account/servers/${customServer.id}/analytics?days=30`,
+        )
+      ).status,
       403,
     );
     assert.equal(
-      (await other.request(`/api/account/servers/${customServer.id}`, {
-        method: 'PATCH',
-        body: listingDraft(6),
-      })).status,
+      (
+        await other.request(`/api/account/servers/${customServer.id}`, {
+          method: 'PATCH',
+          body: listingDraft(6),
+        })
+      ).status,
       403,
     );
     assert.equal(
-      (await other.request(`/api/account/servers/${customServer.id}`, { method: 'DELETE' }))
-        .status,
+      (
+        await other.request(`/api/account/servers/${customServer.id}`, {
+          method: 'DELETE',
+        })
+      ).status,
       403,
     );
     const otherState = await readJson<AccountStateShape>(
@@ -1079,13 +1166,19 @@ test('listings, analytics, votes and ownership boundaries', async () => {
 
     // Owners can delete their own non-seed listings, but never seed listings.
     assert.equal(
-      (await owner.request(`/api/account/servers/${remaining.id}`, { method: 'DELETE' }))
-        .status,
+      (
+        await owner.request(`/api/account/servers/${remaining.id}`, {
+          method: 'DELETE',
+        })
+      ).status,
       200,
     );
-    const deleteSeed = await owner.request('/api/account/servers/maplelegends', {
-      method: 'DELETE',
-    });
+    const deleteSeed = await owner.request(
+      '/api/account/servers/maplelegends',
+      {
+        method: 'DELETE',
+      },
+    );
     assert.equal(deleteSeed.status, 400);
     assert.equal(
       (await readJson<{ error: string }>(deleteSeed)).error,
@@ -1146,30 +1239,47 @@ test('staff moderation: hide, restore and delete listings', async () => {
 
     const anonymous = createClient(app, BASE, '198.51.100.75');
     assert.equal(
-      (await anonymous.request(`/api/admin/servers/${customServer.id}/visibility`, {
-        method: 'PATCH',
-        body: { hidden: true },
-      })).status,
+      (
+        await anonymous.request(
+          `/api/admin/servers/${customServer.id}/visibility`,
+          {
+            method: 'PATCH',
+            body: { hidden: true },
+          },
+        )
+      ).status,
       401,
     );
     assert.equal(
-      (await owner.request(`/api/admin/servers/${customServer.id}/visibility`, {
-        method: 'PATCH',
-        body: { hidden: true },
-      })).status,
+      (
+        await owner.request(
+          `/api/admin/servers/${customServer.id}/visibility`,
+          {
+            method: 'PATCH',
+            body: { hidden: true },
+          },
+        )
+      ).status,
       403,
     );
     assert.equal(
-      (await owner.request(`/api/admin/servers/${customServer.id}`, {
-        method: 'DELETE',
-      })).status,
+      (
+        await owner.request(`/api/admin/servers/${customServer.id}`, {
+          method: 'DELETE',
+        })
+      ).status,
       403,
     );
     assert.equal(
-      (await admin.request(`/api/admin/servers/${customServer.id}/visibility`, {
-        method: 'PATCH',
-        body: { hidden: 'yes' },
-      })).status,
+      (
+        await admin.request(
+          `/api/admin/servers/${customServer.id}/visibility`,
+          {
+            method: 'PATCH',
+            body: { hidden: 'yes' },
+          },
+        )
+      ).status,
       400,
     );
 
@@ -1192,7 +1302,9 @@ test('staff moderation: hide, restore and delete listings', async () => {
       { method: 'PATCH', body: { hidden: true } },
     );
     assert.equal(hide.status, 200);
-    const hiddenListing = await readJson<PublicServerShape & { hidden: boolean }>(hide);
+    const hiddenListing = await readJson<
+      PublicServerShape & { hidden: boolean }
+    >(hide);
     assert.equal(hiddenListing.id, customServer.id);
     assert.equal(hiddenListing.hidden, true);
 
@@ -1203,8 +1315,11 @@ test('staff moderation: hide, restore and delete listings', async () => {
     assert.equal(hiddenOwnerState.servers[0]?.id, customServer.id);
     assert.equal(hiddenOwnerState.servers[0]?.hidden, true);
     assert.equal(
-      (await owner.request(`/api/account/servers/${customServer.id}/analytics?days=7`))
-        .status,
+      (
+        await owner.request(
+          `/api/account/servers/${customServer.id}/analytics?days=7`,
+        )
+      ).status,
       200,
     );
 
@@ -1213,7 +1328,9 @@ test('staff moderation: hide, restore and delete listings', async () => {
       servers: PublicServerShape[];
       votedAt: Record<string, string>;
     }>(await visitor.request('/api/toplist'));
-    assert.ok(!hiddenToplist.servers.some((item) => item.id === customServer.id));
+    assert.ok(
+      !hiddenToplist.servers.some((item) => item.id === customServer.id),
+    );
     assert.equal(customServer.id in hiddenToplist.votedAt, false);
     const viewsBefore = db
       .prepare('SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?')
@@ -1228,13 +1345,17 @@ test('staff moderation: hide, restore and delete listings', async () => {
       .get(customServer.id) as { count: number };
     assert.equal(Number(viewsAfter.count), 0);
     const hiddenStats = db
-      .prepare('SELECT COALESCE(SUM(views), 0) AS views FROM daily_stats WHERE server_id = ?')
+      .prepare(
+        'SELECT COALESCE(SUM(views), 0) AS views FROM daily_stats WHERE server_id = ?',
+      )
       .get(customServer.id) as { views: number };
     assert.equal(Number(hiddenStats.views), 0);
     assert.equal(
-      (await visitor.request(`/api/servers/${customServer.id}/vote`, {
-        method: 'POST',
-      })).status,
+      (
+        await visitor.request(`/api/servers/${customServer.id}/vote`, {
+          method: 'POST',
+        })
+      ).status,
       404,
     );
     const hiddenRedirect = await visitor.request(`/api/go/${customServer.id}`);
@@ -1254,8 +1375,12 @@ test('staff moderation: hide, restore and delete listings', async () => {
     const restoredToplist = await readJson<{ servers: PublicServerShape[] }>(
       await visitor.request('/api/toplist'),
     );
-    assert.ok(restoredToplist.servers.some((item) => item.id === customServer.id));
-    const restoredRedirect = await visitor.request(`/api/go/${customServer.id}`);
+    assert.ok(
+      restoredToplist.servers.some((item) => item.id === customServer.id),
+    );
+    const restoredRedirect = await visitor.request(
+      `/api/go/${customServer.id}`,
+    );
     assert.equal(restoredRedirect.status, 302);
 
     // Staff can hide and restore seed listings, but cannot delete them.
@@ -1265,26 +1390,32 @@ test('staff moderation: hide, restore and delete listings', async () => {
     );
     assert.equal(hideSeed.status, 200);
     assert.equal(
-      (await readJson<PublicServerShape & { hidden: boolean }>(hideSeed)).hidden,
+      (await readJson<PublicServerShape & { hidden: boolean }>(hideSeed))
+        .hidden,
       true,
     );
     const seedHiddenToplist = await readJson<{ servers: PublicServerShape[] }>(
       await visitor.request('/api/toplist'),
     );
-    assert.ok(!seedHiddenToplist.servers.some((item) => item.id === 'maplelegends'));
+    assert.ok(
+      !seedHiddenToplist.servers.some((item) => item.id === 'maplelegends'),
+    );
     const restoreSeed = await admin.request(
       '/api/admin/servers/maplelegends/visibility',
       { method: 'PATCH', body: { hidden: false } },
     );
     assert.equal(restoreSeed.status, 200);
     assert.equal(
-      (await readJson<PublicServerShape & { hidden: boolean }>(restoreSeed)).hidden,
+      (await readJson<PublicServerShape & { hidden: boolean }>(restoreSeed))
+        .hidden,
       false,
     );
-    const seedRestoredToplist = await readJson<{ servers: PublicServerShape[] }>(
-      await visitor.request('/api/toplist'),
+    const seedRestoredToplist = await readJson<{
+      servers: PublicServerShape[];
+    }>(await visitor.request('/api/toplist'));
+    assert.ok(
+      seedRestoredToplist.servers.some((item) => item.id === 'maplelegends'),
     );
-    assert.ok(seedRestoredToplist.servers.some((item) => item.id === 'maplelegends'));
     const deleteSeed = await admin.request('/api/admin/servers/maplelegends', {
       method: 'DELETE',
     });
@@ -1308,13 +1439,64 @@ test('staff moderation: hide, restore and delete listings', async () => {
     const toplistAfterDelete = await readJson<{ servers: PublicServerShape[] }>(
       await visitor.request('/api/toplist'),
     );
-    assert.ok(!toplistAfterDelete.servers.some((item) => item.id === customServer.id));
+    assert.ok(
+      !toplistAfterDelete.servers.some((item) => item.id === customServer.id),
+    );
     assert.equal(
-      (await admin.request(`/api/admin/servers/${customServer.id}`, {
-        method: 'DELETE',
-      })).status,
+      (
+        await admin.request(`/api/admin/servers/${customServer.id}`, {
+          method: 'DELETE',
+        })
+      ).status,
       404,
     );
+  } finally {
+    cleanup();
+  }
+});
+
+test('staff routes require a confirmed allowlisted account', async () => {
+  const { app, db, sent, cleanup } = setupApp({
+    adminEmails: ['unconfirmed-admin@example.com'],
+  });
+  try {
+    const admin = createClient(app, BASE, '198.51.100.131');
+    await registerConfirmed(
+      admin,
+      sent,
+      'unconfirmed-admin@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.132',
+    );
+    db.prepare('UPDATE users SET email_verified_at = NULL WHERE email = ?').run(
+      'unconfirmed-admin@example.com',
+    );
+    const state = await readJson<AccountStateShape>(
+      await admin.request('/api/account/state'),
+    );
+    assert.equal(state.isAdmin, true);
+
+    const adminRequests = [
+      () => admin.request('/api/admin/servers'),
+      () => admin.request('/api/admin/submissions'),
+      () =>
+        admin.request('/api/admin/servers/maplelegends/visibility', {
+          method: 'PATCH',
+          body: { hidden: true },
+        }),
+    ];
+    for (const request of adminRequests) {
+      const response = await request();
+      assert.equal(response.status, 403);
+      assert.match(
+        (await readJson<{ error: string }>(response)).error,
+        /Confirm your email/,
+      );
+    }
+    const seed = db
+      .prepare('SELECT hidden_at FROM servers WHERE id = ?')
+      .get('maplelegends') as { hidden_at: number | null };
+    assert.equal(seed.hidden_at, null);
   } finally {
     cleanup();
   }
@@ -1377,12 +1559,17 @@ test('project and resource submissions with staff moderation', async () => {
       ).status,
       401,
     );
-    assert.equal((await anonymous.request('/api/admin/submissions')).status, 401);
     assert.equal(
-      (await anonymous.request('/api/admin/submissions/sub-1', {
-        method: 'PATCH',
-        body: { status: 'approved' },
-      })).status,
+      (await anonymous.request('/api/admin/submissions')).status,
+      401,
+    );
+    assert.equal(
+      (
+        await anonymous.request('/api/admin/submissions/sub-1', {
+          method: 'PATCH',
+          body: { status: 'approved' },
+        })
+      ).status,
       401,
     );
     assert.equal((await anonymous.request('/api/admin/servers')).status, 401);
@@ -1444,9 +1631,8 @@ test('project and resource submissions with staff moderation', async () => {
       body: projectDraft,
     });
     assert.equal(createdProject.status, 201);
-    const projectSubmission = await readJson<AccountStateShape['submissions'][number]>(
-      createdProject,
-    );
+    const projectSubmission =
+      await readJson<AccountStateShape['submissions'][number]>(createdProject);
     assert.equal(projectSubmission.kind, 'project');
     assert.equal(projectSubmission.targetKey, 'acme/maple-tool');
     assert.deepEqual(projectSubmission.payload, {
@@ -1475,9 +1661,8 @@ test('project and resource submissions with staff moderation', async () => {
       body: resourceDraft,
     });
     assert.equal(createdResource.status, 201);
-    const resourceSubmission = await readJson<AccountStateShape['submissions'][number]>(
-      createdResource,
-    );
+    const resourceSubmission =
+      await readJson<AccountStateShape['submissions'][number]>(createdResource);
     assert.equal(resourceSubmission.kind, 'resource');
     assert.equal(resourceSubmission.targetKey, 'https://example.com/guide');
     assert.deepEqual(resourceSubmission.payload, {
@@ -1625,7 +1810,9 @@ test('project and resource submissions with staff moderation', async () => {
     );
     assert.equal(ownerState.submissions.length, 2);
     assert.ok(
-      ownerState.submissions.every((submission) => submission.status === 'pending'),
+      ownerState.submissions.every(
+        (submission) => submission.status === 'pending',
+      ),
     );
     const otherState = await readJson<AccountStateShape>(
       await other.request('/api/account/state'),
@@ -1633,19 +1820,23 @@ test('project and resource submissions with staff moderation', async () => {
     assert.deepEqual(otherState.submissions, []);
     assert.equal((await other.request('/api/admin/submissions')).status, 403);
     assert.equal(
-      (await other.request(`/api/admin/submissions/${projectSubmission.id}`, {
-        method: 'PATCH',
-        body: { status: 'approved' },
-      })).status,
+      (
+        await other.request(`/api/admin/submissions/${projectSubmission.id}`, {
+          method: 'PATCH',
+          body: { status: 'approved' },
+        })
+      ).status,
       403,
     );
     assert.equal((await other.request('/api/admin/servers')).status, 403);
 
-    const pendingList = await admin.request('/api/admin/submissions?status=pending');
-    assert.equal(pendingList.status, 200);
-    const pendingBody = await readJson<{ submissions: ModerationSubmissionShape[] }>(
-      pendingList,
+    const pendingList = await admin.request(
+      '/api/admin/submissions?status=pending',
     );
+    assert.equal(pendingList.status, 200);
+    const pendingBody = await readJson<{
+      submissions: ModerationSubmissionShape[];
+    }>(pendingList);
     const pendingProject = pendingBody.submissions.find(
       (submission) => submission.id === projectSubmission.id,
     );
@@ -1657,18 +1848,18 @@ test('project and resource submissions with staff moderation', async () => {
       ),
     );
     assert.equal(
-      (
-        await admin.request('/api/admin/submissions?status=unknown')
-      ).status,
+      (await admin.request('/api/admin/submissions?status=unknown')).status,
       400,
     );
 
     // Staff approve the project with a note and reject the resource without one.
     assert.equal(
-      (await admin.request(`/api/admin/submissions/${projectSubmission.id}`, {
-        method: 'PATCH',
-        body: { status: 'pending' },
-      })).status,
+      (
+        await admin.request(`/api/admin/submissions/${projectSubmission.id}`, {
+          method: 'PATCH',
+          body: { status: 'pending' },
+        })
+      ).status,
       400,
     );
     const approved = await admin.request(
@@ -1743,7 +1934,8 @@ test('project and resource submissions with staff moderation', async () => {
     });
     assert.equal(resubmitted.status, 201);
     assert.equal(
-      (await readJson<AccountStateShape['submissions'][number]>(resubmitted)).status,
+      (await readJson<AccountStateShape['submissions'][number]>(resubmitted))
+        .status,
       'pending',
     );
 
@@ -1771,10 +1963,12 @@ test('project and resource submissions with staff moderation', async () => {
     assert.equal(hiddenCustom?.hidden, true);
 
     assert.equal(
-      (await admin.request('/api/admin/submissions/missing-id', {
-        method: 'PATCH',
-        body: { status: 'approved' },
-      })).status,
+      (
+        await admin.request('/api/admin/submissions/missing-id', {
+          method: 'PATCH',
+          body: { status: 'approved' },
+        })
+      ).status,
       404,
     );
   } finally {
@@ -1932,7 +2126,9 @@ test('account settings: change password and delete account', async () => {
       Number(
         (
           db
-            .prepare('SELECT COUNT(*) AS count FROM auth_tokens WHERE user_id = ?')
+            .prepare(
+              'SELECT COUNT(*) AS count FROM auth_tokens WHERE user_id = ?',
+            )
             .get(ownerRow.id) as { count: number }
         ).count,
       );
@@ -1964,7 +2160,10 @@ test('account settings: change password and delete account', async () => {
     const stale = createClient(app, BASE, '198.51.100.174');
     for (const [name, value] of oldCookie) stale.cookies.set(name, value);
     assert.equal((await stale.request('/api/account/state')).status, 401);
-    assert.equal((await secondDevice.request('/api/account/state')).status, 401);
+    assert.equal(
+      (await secondDevice.request('/api/account/state')).status,
+      401,
+    );
     assert.equal((await owner.request('/api/account/state')).status, 200);
 
     assert.equal(
@@ -2120,15 +2319,15 @@ test('account settings: change password and delete account', async () => {
     }[];
     assert.equal(serverRows.length, SEED_COUNT);
     assert.ok(
-      serverRows.every((row) => row.is_seed === 1 && row.owner_user_id === null),
+      serverRows.every(
+        (row) => row.is_seed === 1 && row.owner_user_id === null,
+      ),
     );
     const toplist = await readJson<{ servers: PublicServerShape[] }>(
       await anonymous.request('/api/toplist'),
     );
     assert.equal(toplist.servers.length, SEED_COUNT);
-    assert.ok(
-      !toplist.servers.some((server) => server.id === ownedListing.id),
-    );
+    assert.ok(!toplist.servers.some((server) => server.id === ownedListing.id));
 
     // Other accounts are not touched.
     assert.equal(
@@ -2323,7 +2522,9 @@ test('old database migration drops claims and verified while keeping rows', () =
 
     assert.equal(
       migrated
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'claims'")
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'claims'",
+        )
         .get(),
       undefined,
     );
@@ -2342,7 +2543,9 @@ test('old database migration drops claims and verified while keeping rows', () =
       Number(
         (
           migrated
-            .prepare('SELECT COUNT(*) AS count FROM daily_stats WHERE server_id = ?')
+            .prepare(
+              'SELECT COUNT(*) AS count FROM daily_stats WHERE server_id = ?',
+            )
             .get('legacy-owner') as { count: number }
         ).count,
       ),
@@ -2352,7 +2555,9 @@ test('old database migration drops claims and verified while keeping rows', () =
       Number(
         (
           migrated
-            .prepare('SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?')
+            .prepare(
+              'SELECT COUNT(*) AS count FROM view_seen WHERE server_id = ?',
+            )
             .get('legacy-seed') as { count: number }
         ).count,
       ),
@@ -2360,8 +2565,11 @@ test('old database migration drops claims and verified while keeping rows', () =
     );
     assert.equal(
       Number(
-        (migrated.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number })
-          .foreign_keys,
+        (
+          migrated.prepare('PRAGMA foreign_keys').get() as {
+            foreign_keys: number;
+          }
+        ).foreign_keys,
       ),
       1,
     );
@@ -2476,7 +2684,11 @@ test('confirmation links expire, resends replace older links and are rate limite
     const mailCount = sent.length;
     const verifiedResend = await verifiedClient.request(
       '/api/auth/confirm/resend',
-      { method: 'POST', body: { email: 'verified@example.com' }, ip: '198.51.100.69' },
+      {
+        method: 'POST',
+        body: { email: 'verified@example.com' },
+        ip: '198.51.100.69',
+      },
     );
     assert.equal(verifiedResend.status, 202);
     assert.equal(sent.length, mailCount);
@@ -2576,7 +2788,11 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
       ip: '198.51.100.87',
     });
     assert.equal(forgot.status, 202);
-    const firstResetMail = latestEmail(sent, 'reset-owner@example.com', 'reset');
+    const firstResetMail = latestEmail(
+      sent,
+      'reset-owner@example.com',
+      'reset',
+    );
     assert.match(firstResetMail.subject, /Reset your MapleStack password/);
     assert.match(
       firstResetMail.text,
@@ -2676,7 +2892,10 @@ test('password reset tokens are single use, expire and revoke old sessions', asy
     const freshLogin = createClient(app, BASE, '198.51.100.97');
     const freshLoginResponse = await freshLogin.request('/api/auth/login', {
       method: 'POST',
-      body: { email: 'reset-owner@example.com', password: 'Fresh-Password-2026' },
+      body: {
+        email: 'reset-owner@example.com',
+        password: 'Fresh-Password-2026',
+      },
       ip: '198.51.100.98',
     });
     assert.equal(freshLoginResponse.status, 200);
@@ -2815,7 +3034,8 @@ test('ADMIN_EMAILS normalizes addresses and rejects invalid values', () => {
     withEnv(
       {
         ...base,
-        ADMIN_EMAILS: ' Admin@Example.com , ops@example.com, admin@example.com ',
+        ADMIN_EMAILS:
+          ' Admin@Example.com , ops@example.com, admin@example.com ',
       },
       () => {
         const config = loadConfig();
@@ -2890,7 +3110,10 @@ test('production config and HTTPS cookie/origin protections', async () => {
         RESEND_API_KEY: 're_test_key',
       },
       () => {
-        assert.throws(() => loadConfig(), /APP_BASE_URL is required in production/);
+        assert.throws(
+          () => loadConfig(),
+          /APP_BASE_URL is required in production/,
+        );
       },
     );
     withEnv(
@@ -2913,7 +3136,10 @@ test('production config and HTTPS cookie/origin protections', async () => {
         EMAIL_FROM: 'MapleStack <noreply@maple.example>',
       },
       () => {
-        assert.throws(() => loadConfig(), /RESEND_API_KEY is required in production/);
+        assert.throws(
+          () => loadConfig(),
+          /RESEND_API_KEY is required in production/,
+        );
       },
     );
     withEnv(
@@ -2924,7 +3150,10 @@ test('production config and HTTPS cookie/origin protections', async () => {
         RESEND_API_KEY: 're_test_key',
       },
       () => {
-        assert.throws(() => loadConfig(), /EMAIL_FROM is required in production/);
+        assert.throws(
+          () => loadConfig(),
+          /EMAIL_FROM is required in production/,
+        );
       },
     );
 
@@ -2978,7 +3207,10 @@ test('production config and HTTPS cookie/origin protections', async () => {
 
       const registered = await client.request('/api/auth/register', {
         method: 'POST',
-        body: { email: 'prod@example.com', password: 'Correct-Horse-Battery-9' },
+        body: {
+          email: 'prod@example.com',
+          password: 'Correct-Horse-Battery-9',
+        },
       });
       assert.equal(registered.status, 201);
       assert.equal(registered.headers.getSetCookie().length, 0);
@@ -3031,7 +3263,11 @@ test('production config and HTTPS cookie/origin protections', async () => {
       allowedOrigins: ['https://preview.example'],
     });
     try {
-      const client = createClient(trusted.app, 'https://internal.example', undefined);
+      const client = createClient(
+        trusted.app,
+        'https://internal.example',
+        undefined,
+      );
       const allowed = await client.request('/api/auth/logout', {
         method: 'POST',
         origin: 'https://preview.example',
@@ -3113,7 +3349,10 @@ test('health check returns 503 without paths when the database fails', async () 
     assert.doesNotMatch(text, /maplestack-api-test|test\.db|sqlite/i);
     const errorLog = logs.error.map((line) => JSON.parse(line));
     assert.equal(errorLog[0]?.msg, 'Health check failed');
-    assert.doesNotMatch(String(errorLog[0]?.error), /maplestack-api-test|test\.db/);
+    assert.doesNotMatch(
+      String(errorLog[0]?.error),
+      /maplestack-api-test|test\.db/,
+    );
   } finally {
     logs.restore();
     cleanup();
@@ -3146,9 +3385,20 @@ test('config validates PORT, TRUST_PROXY and APP_ORIGINS and keeps dev defaults'
     withEnv({ ...base, PORT: '3000' }, () => {
       assert.equal(loadConfig().port, 3000);
     });
-    for (const badPort of ['abc', '0', '65536', '3000.5', '1e3', '+3000', '-1']) {
+    for (const badPort of [
+      'abc',
+      '0',
+      '65536',
+      '3000.5',
+      '1e3',
+      '+3000',
+      '-1',
+    ]) {
       withEnv({ ...base, PORT: badPort }, () => {
-        assert.throws(() => loadConfig(), /PORT must be an integer between 1 and 65535/);
+        assert.throws(
+          () => loadConfig(),
+          /PORT must be an integer between 1 and 65535/,
+        );
       });
     }
     withEnv({ ...base, TRUST_PROXY: '0', HOST: '127.0.0.1' }, () => {
@@ -3196,7 +3446,10 @@ test('config validates PORT, TRUST_PROXY and APP_ORIGINS and keeps dev defaults'
       assert.throws(() => loadConfig(), /TRUST_PROXY must be 1 or 0/);
     });
     withEnv({ ...prodBase, APP_ORIGINS: 'http://preview.example' }, () => {
-      assert.throws(() => loadConfig(), /APP_ORIGINS entries must use https in production/);
+      assert.throws(
+        () => loadConfig(),
+        /APP_ORIGINS entries must use https in production/,
+      );
     });
     withEnv(
       {
@@ -3226,30 +3479,51 @@ test('origin checks compare hosts with default ports and normalized APP_ORIGINS'
   });
   try {
     async function logout(host: string, origin: string): Promise<number> {
-      const response = await app.request('https://maple.example/api/auth/logout', {
-        method: 'POST',
-        headers: { host, origin },
-      });
+      const response = await app.request(
+        'https://maple.example/api/auth/logout',
+        {
+          method: 'POST',
+          headers: { host, origin },
+        },
+      );
       return response.status;
     }
-    assert.equal(await logout('maple.example:443', 'https://maple.example'), 200);
-    assert.equal(await logout('MAPLE.EXAMPLE:443', 'https://maple.example'), 200);
-    assert.equal(await logout('maple.example', 'https://maple.example:443'), 200);
+    assert.equal(
+      await logout('maple.example:443', 'https://maple.example'),
+      200,
+    );
+    assert.equal(
+      await logout('MAPLE.EXAMPLE:443', 'https://maple.example'),
+      200,
+    );
+    assert.equal(
+      await logout('maple.example', 'https://maple.example:443'),
+      200,
+    );
     assert.equal(
       await logout('maple.example:8443', 'https://maple.example:8443'),
       200,
     );
-    assert.equal(await logout('maple.example', 'https://maple.example:8443'), 403);
+    assert.equal(
+      await logout('maple.example', 'https://maple.example:8443'),
+      403,
+    );
     assert.equal(
       await logout('maple.example', 'https://maple.example.evil.example'),
       403,
     );
-    assert.equal(await logout('internal.example', 'https://preview.example'), 200);
+    assert.equal(
+      await logout('internal.example', 'https://preview.example'),
+      200,
+    );
     assert.equal(
       await logout('internal.example', 'https://preview.example:443'),
       200,
     );
-    assert.equal(await logout('internal.example', 'http://preview.example'), 403);
+    assert.equal(
+      await logout('internal.example', 'http://preview.example'),
+      403,
+    );
   } finally {
     logs.restore();
     cleanup();
@@ -3266,7 +3540,10 @@ test('production static serving caches hashed assets and rejects missing files',
       join(dist, 'index.html'),
       '<!doctype html><meta name="app-base-url" content="__APP_BASE_URL__" /><title>MapleStack app shell</title>',
     );
-    writeFileSync(join(dist, 'assets', 'app-abc123.js'), 'console.log("asset");');
+    writeFileSync(
+      join(dist, 'assets', 'app-abc123.js'),
+      'console.log("asset");',
+    );
     writeFileSync(join(dist, 'favicon.svg'), '<svg></svg>');
     const { app, cleanup } = setupApp(
       { isProduction: true, secureCookies: true, serveFrontend: true },
@@ -3301,10 +3578,19 @@ test('production static serving caches hashed assets and rejects missing files',
       for (const path of ['/assets', '/assets/']) {
         const assetsFolder = await app.request(`${BASE}${path}`);
         assert.equal(assetsFolder.status, 404, path);
-        assert.equal(assetsFolder.headers.get('cache-control'), 'no-store', path);
+        assert.equal(
+          assetsFolder.headers.get('cache-control'),
+          'no-store',
+          path,
+        );
       }
 
-      for (const path of ['/', '/index.html', '/toplist', '/account/reset?token=secret']) {
+      for (const path of [
+        '/',
+        '/index.html',
+        '/toplist',
+        '/account/reset?token=secret',
+      ]) {
         const page = await app.request(`${BASE}${path}`);
         assert.equal(page.status, 200, path);
         assert.equal(page.headers.get('cache-control'), 'no-cache', path);
@@ -3344,14 +3630,22 @@ test('production static serving caches hashed assets and rejects missing files',
       const robots = await app.request(`${BASE}/robots.txt`);
       assert.equal(robots.status, 200);
       assert.equal(robots.headers.get('cache-control'), 'no-cache');
-      assert.match(await robots.text(), /Sitemap: http:\/\/localhost:3000\/sitemap\.xml/);
+      assert.match(
+        await robots.text(),
+        /Sitemap: http:\/\/localhost:3000\/sitemap\.xml/,
+      );
       const sitemap = await app.request(`${BASE}/sitemap.xml`);
       assert.equal(sitemap.status, 200);
-      assert.match(await sitemap.text(), /<loc>http:\/\/localhost:3000\/<\/loc>/);
+      assert.match(
+        await sitemap.text(),
+        /<loc>http:\/\/localhost:3000\/<\/loc>/,
+      );
       assert.ok(
         logs.info.every((line) => {
           const entry = JSON.parse(line);
-          return entry.msg === 'request' && !String(entry.path).includes('token');
+          return (
+            entry.msg === 'request' && !String(entry.path).includes('token')
+          );
         }),
       );
     } finally {
@@ -3385,7 +3679,12 @@ test('request logs are structured, exclude secrets and errors include stacks', a
 
     const client = createClient(app);
     const password = 'Log-Secret-Pass-2026';
-    const registered = await register(client, 'log-check@example.com', password, '198.51.100.170');
+    const registered = await register(
+      client,
+      'log-check@example.com',
+      password,
+      '198.51.100.170',
+    );
     assert.equal(registered.status, 201);
     await settle();
     const forgot = await client.request('/api/auth/password/forgot', {
@@ -3423,7 +3722,10 @@ test('request logs are structured, exclude secrets and errors include stacks', a
     assert.ok(errorEntry.requestId);
     assert.match(String(errorEntry.stack), /Error/);
     assert.match(String(errorEntry.stack), /\n\s+at /);
-    assert.doesNotMatch(String(errorEntry.stack), /maplestack-api-test|test\.db/);
+    assert.doesNotMatch(
+      String(errorEntry.stack),
+      /maplestack-api-test|test\.db/,
+    );
   } finally {
     logs.restore();
     cleanup();
@@ -3484,9 +3786,15 @@ test('email outbox retries with backoff, resumes on restart and drops stale mail
     assert.equal(firstConfirm.recipient, 'outbox@example.com');
     assert.equal(firstConfirm.attempts, 1);
     assert.equal(firstConfirm.last_error, 'mail service down for [email]');
-    assert.equal(firstConfirm.expires_at - firstConfirm.created_at, 24 * 60 * 60 * 1000);
+    assert.equal(
+      firstConfirm.expires_at - firstConfirm.created_at,
+      24 * 60 * 60 * 1000,
+    );
     const firstDelay = firstConfirm.next_attempt_at - firstConfirm.created_at;
-    assert.ok(firstDelay >= 60_000 && firstDelay <= 61_000, `delay ${firstDelay}`);
+    assert.ok(
+      firstDelay >= 60_000 && firstDelay <= 61_000,
+      `delay ${firstDelay}`,
+    );
 
     const forgot = await client.request('/api/auth/password/forgot', {
       method: 'POST',
@@ -3496,7 +3804,10 @@ test('email outbox retries with backoff, resumes on restart and drops stale mail
     assert.equal(forgot.status, 202);
     await settle();
     rows = outboxRows(first.db);
-    assert.deepEqual(rows.map((row) => row.kind), ['confirm', 'reset']);
+    assert.deepEqual(
+      rows.map((row) => row.kind),
+      ['confirm', 'reset'],
+    );
     const resetRow = rows[1]!;
     assert.equal(resetRow.expires_at - resetRow.created_at, 60 * 60 * 1000);
 
@@ -3562,8 +3873,15 @@ test('email outbox retries with backoff, resumes on restart and drops stale mail
     await settle();
     assert.equal(workingSent.length, 2);
     assert.equal(outboxRows(second.db).length, 0);
-    const confirmMail = latestEmail(workingSent, 'outbox@example.com', 'confirm');
-    assert.equal(extractToken(confirmMail.text, 'confirm'), pendingConfirmToken);
+    const confirmMail = latestEmail(
+      workingSent,
+      'outbox@example.com',
+      'confirm',
+    );
+    assert.equal(
+      extractToken(confirmMail.text, 'confirm'),
+      pendingConfirmToken,
+    );
     const resetMail = latestEmail(workingSent, 'outbox@example.com', 'reset');
     assert.equal(extractToken(resetMail.text, 'reset'), pendingResetToken);
 
@@ -3615,7 +3933,9 @@ test('email outbox retries with backoff, resumes on restart and drops stale mail
     await settle();
     const expireRow = outboxRows(third.db)[0]!;
     third.db
-      .prepare('UPDATE email_outbox SET expires_at = 1, next_attempt_at = 1 WHERE id = ?')
+      .prepare(
+        'UPDATE email_outbox SET expires_at = 1, next_attempt_at = 1 WHERE id = ?',
+      )
       .run(expireRow.id);
     const attemptsBefore = failedAttempts.length;
     assert.equal(await third.outbox.runDue(Date.now()), 0);

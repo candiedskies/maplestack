@@ -108,9 +108,7 @@ function mapGitHubRepo(
         ? data.stargazers_count
         : fallback.stars,
     forks:
-      typeof data.forks_count === 'number'
-        ? data.forks_count
-        : fallback.forks,
+      typeof data.forks_count === 'number' ? data.forks_count : fallback.forks,
     issues:
       typeof data.open_issues_count === 'number'
         ? data.open_issues_count
@@ -119,7 +117,8 @@ function mapGitHubRepo(
     license: data.license?.spdx_id ?? null,
     createdAt: data.created_at || fallback.createdAt,
     pushedAt: data.pushed_at || fallback.pushedAt,
-    archived: typeof data.archived === 'boolean' ? data.archived : fallback.archived,
+    archived:
+      typeof data.archived === 'boolean' ? data.archived : fallback.archived,
     homepage: toHttpUrl(data.homepage),
   };
 }
@@ -222,7 +221,10 @@ export function ProjectsPage() {
   );
 
   useEffect(() => {
-    if (language !== 'All' && !languages.some((item) => item.name === language)) {
+    if (
+      language !== 'All' &&
+      !languages.some((item) => item.name === language)
+    ) {
       setLanguage('All');
     }
   }, [languages, language]);
@@ -450,9 +452,9 @@ export function ProjectsPage() {
             </h1>
 
             <p className="hero-lede">
-              Emulators, clients, tools and wild experiments from the
-              MapleStory community, gathered in one cozy place. We link to
-              source — never game files.
+              Emulators, clients, tools and wild experiments from the MapleStory
+              community, gathered in one cozy place. We link to source — never
+              game files.
             </p>
 
             <div className="hero-actions">
@@ -494,7 +496,8 @@ export function ProjectsPage() {
               </span>
               <span className="hero-chip">
                 <Check size={15} aria-hidden="true" />
-                Synced {formatDate(syncedAt, { month: 'short', day: 'numeric' })}
+                Synced{' '}
+                {formatDate(syncedAt, { month: 'short', day: 'numeric' })}
               </span>
             </div>
           </div>
@@ -514,8 +517,8 @@ export function ProjectsPage() {
             <div className="hero-badge">
               <PixelLeaf cell={5} />
               <span>
-                <strong>{projects.length} projects</strong>
-                {' '}across {PROJECT_CATEGORIES.length} categories
+                <strong>{projects.length} projects</strong> across{' '}
+                {PROJECT_CATEGORIES.length} categories
               </span>
             </div>
           </div>
@@ -530,8 +533,8 @@ export function ProjectsPage() {
               <h2 className="section-title">Browse projects</h2>
             </div>
             <p className="section-lede">
-              Search by name, language or tag. Open any card for the details
-              and a link to the source.
+              Search by name, language or tag. Open any card for the details and
+              a link to the source.
             </p>
           </div>
 
@@ -662,13 +665,16 @@ export function ProjectsPage() {
             <div className="results-side">
               <span
                 className="sync-stamp"
-                title={`Activity labels and relative dates use this sync time: ${formatDate(syncedAt, {
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}`}
+                title={`Activity labels and relative dates use this sync time: ${formatDate(
+                  syncedAt,
+                  {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  },
+                )}`}
               >
                 <i
                   className={hasSynced ? 'stamp-dot live' : 'stamp-dot'}
@@ -765,15 +771,15 @@ export function ProjectsPage() {
                   <button
                     type="button"
                     className="btn btn-ghost"
-                    onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                    onClick={() =>
+                      setVisibleCount((count) => count + PAGE_SIZE)
+                    }
                   >
                     Show {Math.min(PAGE_SIZE, filtered.length - visibleCount)}{' '}
                     more
                     <ArrowDown size={16} aria-hidden="true" />
                   </button>
-                  <span>
-                    {filtered.length - visibleCount} still hidden
-                  </span>
+                  <span>{filtered.length - visibleCount} still hidden</span>
                 </div>
               ) : null}
             </>

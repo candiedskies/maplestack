@@ -230,7 +230,9 @@ function buildDayList(days: number, now: number): string[] {
   );
   const result: string[] = [];
   for (let offset = days - 1; offset >= 0; offset -= 1) {
-    result.push(new Date(todayUtc - offset * DAY_MS).toISOString().slice(0, 10));
+    result.push(
+      new Date(todayUtc - offset * DAY_MS).toISOString().slice(0, 10),
+    );
   }
   return result;
 }
@@ -325,9 +327,7 @@ export function createApp(
   async function readJson<T>(
     c: Context,
     schema: ZodType<T>,
-  ): Promise<
-    { ok: true; data: T } | { ok: false; response: Response }
-  > {
+  ): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
     const contentType = (c.req.header('content-type') ?? '')
       .split(';')[0]
       .trim()
@@ -352,7 +352,11 @@ export function createApp(
       return {
         ok: false,
         response: c.json(
-          { error: parsed.error.issues[0]?.message ?? 'Check the form and try again.' },
+          {
+            error:
+              parsed.error.issues[0]?.message ??
+              'Check the form and try again.',
+          },
           400,
         ),
       };
@@ -524,8 +528,7 @@ export function createApp(
   function findServer(id: string): ServerRow | undefined {
     if (!id || id.length > 80) return undefined;
     return db.prepare('SELECT * FROM servers WHERE id = ?').get(id) as
-      | ServerRow
-      | undefined;
+      ServerRow | undefined;
   }
 
   /* ---------------------------------------------------------------- */
@@ -630,11 +633,8 @@ export function createApp(
         .prepare(
           'SELECT created_at FROM votes WHERE server_id = ? AND voter_hash = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1',
         )
-        .get(
-          server.id,
-          voter.voterHash,
-          now - VOTE_COOLDOWN_MS,
-        ) as { created_at: number } | undefined;
+        .get(server.id, voter.voterHash, now - VOTE_COOLDOWN_MS) as
+        { created_at: number } | undefined;
       if (ownRecent) {
         return {
           ok: false,
@@ -778,9 +778,14 @@ export function createApp(
     const { email, password } = body.data;
 
     const localPart = email.split('@')[0] ?? '';
-    if (localPart.length >= 4 && password.toLowerCase().includes(localPart.toLowerCase())) {
+    if (
+      localPart.length >= 4 &&
+      password.toLowerCase().includes(localPart.toLowerCase())
+    ) {
       return c.json(
-        { error: 'Choose a password that does not include your email address.' },
+        {
+          error: 'Choose a password that does not include your email address.',
+        },
         400,
       );
     }
@@ -805,7 +810,9 @@ export function createApp(
     let created = false;
 
     withTransaction(db, () => {
-      const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+      const existing = db
+        .prepare('SELECT id FROM users WHERE email = ?')
+        .get(email);
       if (existing) return;
       db.prepare(
         'INSERT INTO users (id, email, password_hash, created_at, email_verified_at) VALUES (?, ?, ?, ?, NULL)',
@@ -830,7 +837,11 @@ export function createApp(
 
   app.post('/api/auth/login', async (c) => {
     const ipHash = security.getIpHash(c);
-    const ipLimit = security.rateLimit(`login-ip:${ipHash}`, 20, 15 * 60 * 1000);
+    const ipLimit = security.rateLimit(
+      `login-ip:${ipHash}`,
+      20,
+      15 * 60 * 1000,
+    );
     if (!ipLimit.allowed) {
       return rateLimited(c, ipLimit, 'Too many sign-in attempts.');
     }
@@ -915,7 +926,8 @@ export function createApp(
 
     const user = db
       .prepare('SELECT id, email_verified_at FROM users WHERE email = ?')
-      .get(email) as { id: string; email_verified_at: number | null } | undefined;
+      .get(email) as
+      { id: string; email_verified_at: number | null } | undefined;
     if (user && user.email_verified_at === null) {
       // The outbox sends the link in the background, so reply time does not
       // show whether this email has an account.
@@ -924,7 +936,8 @@ export function createApp(
     return c.json(
       {
         ok: true,
-        message: 'If that account needs confirmation, a new link is on the way.',
+        message:
+          'If that account needs confirmation, a new link is on the way.',
       },
       202,
     );
@@ -932,11 +945,7 @@ export function createApp(
 
   app.post('/api/auth/confirm', async (c) => {
     const ipHash = security.getIpHash(c);
-    const limit = security.rateLimit(
-      `confirm:${ipHash}`,
-      20,
-      15 * 60 * 1000,
-    );
+    const limit = security.rateLimit(`confirm:${ipHash}`, 20, 15 * 60 * 1000);
     if (!limit.allowed) {
       return rateLimited(c, limit, 'Too many confirmation attempts.');
     }
@@ -997,7 +1006,8 @@ export function createApp(
       return rateLimited(c, emailLimit, 'Too many reset requests.');
     }
 
-    const message = 'If an account exists for that email, a reset link is on the way.';
+    const message =
+      'If an account exists for that email, a reset link is on the way.';
     const user = db
       .prepare('SELECT id FROM users WHERE email = ?')
       .get(email) as { id: string } | undefined;
@@ -1009,11 +1019,7 @@ export function createApp(
 
   app.post('/api/auth/password/reset', async (c) => {
     const ipHash = security.getIpHash(c);
-    const limit = security.rateLimit(
-      `reset:${ipHash}`,
-      20,
-      15 * 60 * 1000,
-    );
+    const limit = security.rateLimit(`reset:${ipHash}`, 20, 15 * 60 * 1000);
     if (!limit.allowed) {
       return rateLimited(c, limit, 'Too many password reset attempts.');
     }
@@ -1036,7 +1042,9 @@ export function createApp(
       password.toLowerCase().includes(localPart.toLowerCase())
     ) {
       return c.json(
-        { error: 'Choose a password that does not include your email address.' },
+        {
+          error: 'Choose a password that does not include your email address.',
+        },
         400,
       );
     }
@@ -1091,7 +1099,11 @@ export function createApp(
     if (!ipLimit.allowed) {
       return rateLimited(c, ipLimit, 'Too many listing changes.');
     }
-    const userLimit = security.rateLimit(`listing-user:${user.id}`, 10, HOUR_MS);
+    const userLimit = security.rateLimit(
+      `listing-user:${user.id}`,
+      10,
+      HOUR_MS,
+    );
     if (!userLimit.allowed) {
       return rateLimited(c, userLimit, 'Too many listing changes.');
     }
@@ -1257,9 +1269,7 @@ export function createApp(
       .prepare('SELECT email, password_hash FROM users WHERE id = ?')
       .get(user.id) as { email: string; password_hash: string } | undefined;
     if (!row) return c.json({ error: 'Sign in to continue.' }, 401);
-    if (
-      !(await security.verifyPassword(row.password_hash, currentPassword))
-    ) {
+    if (!(await security.verifyPassword(row.password_hash, currentPassword))) {
       return c.json({ error: 'Current password is incorrect.' }, 400);
     }
 
@@ -1269,7 +1279,9 @@ export function createApp(
       newPassword.toLowerCase().includes(localPart.toLowerCase())
     ) {
       return c.json(
-        { error: 'Choose a password that does not include your email address.' },
+        {
+          error: 'Choose a password that does not include your email address.',
+        },
         400,
       );
     }
@@ -1315,7 +1327,9 @@ export function createApp(
       .prepare('SELECT password_hash FROM users WHERE id = ?')
       .get(user.id) as { password_hash: string } | undefined;
     if (!row) return c.json({ error: 'Sign in to continue.' }, 401);
-    if (!(await security.verifyPassword(row.password_hash, body.data.password))) {
+    if (
+      !(await security.verifyPassword(row.password_hash, body.data.password))
+    ) {
       return c.json({ error: 'Password is incorrect.' }, 400);
     }
 
@@ -1388,14 +1402,16 @@ export function createApp(
       if (!normalized) {
         return c.json(
           {
-            error:
-              'Enter a GitHub repository as owner/name or a GitHub URL.',
+            error: 'Enter a GitHub repository as owner/name or a GitHub URL.',
           },
           400,
         );
       }
       if (PROJECT_KEYS_LOWER.has(normalized.key)) {
-        return c.json({ error: 'This project is already in the catalog.' }, 409);
+        return c.json(
+          { error: 'This project is already in the catalog.' },
+          409,
+        );
       }
       targetKey = normalized.key;
       payload = {
@@ -1687,19 +1703,17 @@ export function createApp(
     ) {
       return c.json({ error: 'Choose pending, approved or rejected.' }, 400);
     }
-    const rows = (
-      status
-        ? db
-            .prepare(
-              `${MODERATION_SUBMISSION_SELECT} WHERE s.status = ? ORDER BY s.created_at DESC, s.id DESC`,
-            )
-            .all(status)
-        : db
-            .prepare(
-              `${MODERATION_SUBMISSION_SELECT} ORDER BY s.created_at DESC, s.id DESC`,
-            )
-            .all()
-    ) as unknown as ModerationSubmissionRow[];
+    const rows = (status
+      ? db
+          .prepare(
+            `${MODERATION_SUBMISSION_SELECT} WHERE s.status = ? ORDER BY s.created_at DESC, s.id DESC`,
+          )
+          .all(status)
+      : db
+          .prepare(
+            `${MODERATION_SUBMISSION_SELECT} ORDER BY s.created_at DESC, s.id DESC`,
+          )
+          .all()) as unknown as ModerationSubmissionRow[];
     return c.json({ submissions: rows.map(rowToModerationSubmission) });
   });
 
@@ -1725,9 +1739,7 @@ export function createApp(
 
   admin.get('/servers', (c) => {
     const rows = db
-      .prepare(
-        'SELECT * FROM servers ORDER BY sort_order ASC, created_at ASC',
-      )
+      .prepare('SELECT * FROM servers ORDER BY sort_order ASC, created_at ASC')
       .all() as unknown as ServerRow[];
     return c.json({ servers: rows.map(rowToAccountServer) });
   });

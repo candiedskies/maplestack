@@ -22,18 +22,20 @@ export function LogoMark({ size = 38 }: { size?: number }) {
   const cell = 3.3;
   const offset = (44 - 9 * cell) / 2;
   const pixels = PIXEL_ROWS.flatMap((row, rowIndex) =>
-    row.split('').map((char, columnIndex) =>
-      char === '.' ? null : (
-        <rect
-          key={`${rowIndex}-${columnIndex}`}
-          x={offset + columnIndex * cell}
-          y={offset + rowIndex * cell}
-          width={cell + 0.2}
-          height={cell + 0.2}
-          fill={PIXEL_COLORS[char]}
-        />
+    row
+      .split('')
+      .map((char, columnIndex) =>
+        char === '.' ? null : (
+          <rect
+            key={`${rowIndex}-${columnIndex}`}
+            x={offset + columnIndex * cell}
+            y={offset + rowIndex * cell}
+            width={cell + 0.2}
+            height={cell + 0.2}
+            fill={PIXEL_COLORS[char]}
+          />
+        ),
       ),
-    ),
   );
 
   return (
@@ -75,12 +77,14 @@ export function PixelLeaf({
       aria-hidden="true"
     >
       {PIXEL_ROWS.flatMap((row, rowIndex) =>
-        row.split('').map((char, columnIndex) => (
-          <i
-            key={`${rowIndex}-${columnIndex}`}
-            className={char === '.' ? 'px-empty' : `px-${char}`}
-          />
-        )),
+        row
+          .split('')
+          .map((char, columnIndex) => (
+            <i
+              key={`${rowIndex}-${columnIndex}`}
+              className={char === '.' ? 'px-empty' : `px-${char}`}
+            />
+          )),
       )}
     </span>
   );

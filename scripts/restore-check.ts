@@ -93,14 +93,15 @@ function run(): void {
 
       const counts: string[] = [];
       for (const table of CORE_TABLES) {
-        const row = db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as
-          | { count: number }
-          | undefined;
+        const row = db
+          .prepare(`SELECT COUNT(*) AS count FROM ${table}`)
+          .get() as { count: number } | undefined;
         counts.push(`  ${table}: ${Number(row?.count ?? 0)}`);
       }
 
       const localPath = relative(process.cwd(), backupPath);
-      const shownPath = localPath && !localPath.startsWith('..') ? localPath : backupPath;
+      const shownPath =
+        localPath && !localPath.startsWith('..') ? localPath : backupPath;
       console.log(`[restore-check] Restored ${shownPath} to a temporary path.`);
       console.log('[restore-check] integrity_check: ok');
       console.log('[restore-check] foreign_key_check: 0 violations');

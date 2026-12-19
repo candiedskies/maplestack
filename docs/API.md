@@ -18,6 +18,16 @@ The API is served by Hono from the same origin as the frontend under `/api`. In 
 - **Rate limits:** in memory per process, keyed by HMAC-hashed IP or email fingerprint derived from `APP_SECRET`. They reset on restart and are not shared between processes.
 - **IP source:** when `trustProxy` is on, the server takes the rightmost valid IP from `X-Forwarded-For`. Otherwise it uses the socket address.
 
+## Removed routes
+
+The DNS verification and claim flow was removed in Phase 1 Task 2. There is no `verified` field, pending-listing cap or DNS lookup. Confirmed accounts publish custom listings immediately, and seed listings are staff-managed. These old paths return the normal unknown-API `404 { "error": "Not found." }`:
+
+- `/api/owner/*` (renamed to `/api/account/*`)
+- `POST /api/account/servers/:id/claim`
+- `POST /api/account/servers/:id/verify`
+
+Tag behavior: `POST /api/servers` and `PATCH /api/account/servers/:id` trim tags, remove case-insensitive duplicates, keep only the first 4 non-empty tags and drop extra or empty entries without an error. Only kept tags are checked against the 24-character limit.
+
 ## Rate limits
 
 | Route | Limit |

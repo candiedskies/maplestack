@@ -46,7 +46,11 @@
 [data-theme='dark'] body {
   background-color: var(--bg);
   background-image:
-    radial-gradient(760px 300px at 88% -10px, rgba(255, 184, 92, 0.16), transparent 70%),
+    radial-gradient(
+      760px 300px at 88% -10px,
+      rgba(255, 184, 92, 0.16),
+      transparent 70%
+    ),
     linear-gradient(180deg, #16304a 0%, #142a33 190px, var(--bg) 460px);
   color: var(--text);
 }
@@ -550,7 +554,11 @@
 
 [data-theme='dark'] .auth-head {
   background-color: var(--panel-soft);
-  background-image: linear-gradient(180deg, rgba(255, 209, 102, 0.14), rgba(255, 209, 102, 0));
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 209, 102, 0.14),
+    rgba(255, 209, 102, 0)
+  );
 }
 
 [data-theme='dark'] .auth-tab {
@@ -699,7 +707,11 @@
 [data-theme='dark'] .submit-head {
   border-bottom-color: var(--line);
   background-color: var(--panel-soft);
-  background-image: linear-gradient(180deg, rgba(255, 209, 102, 0.14), rgba(255, 209, 102, 0));
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 209, 102, 0.14),
+    rgba(255, 209, 102, 0)
+  );
 }
 
 [data-theme='dark'] .stat {

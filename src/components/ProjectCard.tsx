@@ -31,7 +31,9 @@ export function ProjectCard({ project, syncedAt }: ProjectCardProps) {
       />
 
       <div className="project-top">
-        <span className={`cat-chip cat-${categoryKey}`}>{project.category}</span>
+        <span className={`cat-chip cat-${categoryKey}`}>
+          {project.category}
+        </span>
         <div className="project-top-right">
           <span
             className={`status-pill status-${status}`}

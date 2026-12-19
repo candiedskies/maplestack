@@ -62,15 +62,19 @@ function Footer() {
       <div className="container">
         <div className="footer-grid">
           <div className="footer-brand-col">
-            <Link to="/" className="brand footer-brand" aria-label="MapleStack home">
+            <Link
+              to="/"
+              className="brand footer-brand"
+              aria-label="MapleStack home"
+            >
               <LogoMark size={36} />
               <span className="brand-text">
                 Maple<span className="brand-accent">Stack</span>
               </span>
             </Link>
             <p className="footer-tagline">
-              A cozy index of open MapleStory projects, tools and servers.
-              We link to source and docs — never game files.
+              A cozy index of open MapleStory projects, tools and servers. We
+              link to source and docs — never game files.
             </p>
           </div>
 

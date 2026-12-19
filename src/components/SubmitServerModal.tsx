@@ -370,9 +370,7 @@ export function SubmitServerModal({
               <span className="field-hint" id="server-description-hint">
                 20–240 characters.
               </span>
-              <span className="field-count">
-                {form.description.length}/240
-              </span>
+              <span className="field-count">{form.description.length}/240</span>
             </div>
             {errors.description ? (
               <span className="field-error" id="server-description-error">

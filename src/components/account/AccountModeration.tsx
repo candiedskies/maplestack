@@ -26,11 +26,7 @@ import type {
   SubmissionStatus,
 } from '../../types';
 
-const STATUS_FILTERS: SubmissionStatus[] = [
-  'pending',
-  'approved',
-  'rejected',
-];
+const STATUS_FILTERS: SubmissionStatus[] = ['pending', 'approved', 'rejected'];
 
 interface AccountModerationProps {
   onNotify: (text: string) => void;
@@ -244,8 +240,8 @@ export function AccountModeration({
           </h2>
         </div>
         <p className="section-lede">
-          Review suggestions and manage listings. Approved entries are added
-          in the next site update and stay in this record.
+          Review suggestions and manage listings. Approved entries are added in
+          the next site update and stay in this record.
         </p>
       </div>
 
@@ -477,9 +473,7 @@ export function AccountModeration({
                     </div>
                     <span
                       className={`submission-status ${
-                        server.hidden
-                          ? 'status-rejected'
-                          : 'status-approved'
+                        server.hidden ? 'status-rejected' : 'status-approved'
                       }`}
                     >
                       {server.hidden ? 'Hidden' : 'Visible'}

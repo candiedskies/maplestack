@@ -56,7 +56,9 @@
   background: var(--panel);
   color: var(--brown);
   box-shadow: 0 3px 0 var(--brown-edge);
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
 }
 
 .modal-close:hover {
@@ -80,7 +82,11 @@
   padding: 24px 62px 20px 26px;
   border-bottom: 2px dashed var(--line);
   background-color: var(--panel-soft);
-  background-image: linear-gradient(180deg, rgba(255, 201, 74, 0.26), rgba(255, 201, 74, 0));
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 201, 74, 0.26),
+    rgba(255, 201, 74, 0)
+  );
 }
 
 .project-modal-head h2,
@@ -277,7 +283,9 @@
   font-size: 15px;
   line-height: 1.4;
   color: var(--text);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .field textarea {

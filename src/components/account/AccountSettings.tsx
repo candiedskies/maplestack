@@ -192,8 +192,7 @@ export function AccountSettings({
           </h2>
         </div>
         <p className="section-lede">
-          Change your password, sign out of this browser or delete your
-          account.
+          Change your password, sign out of this browser or delete your account.
         </p>
       </div>
 

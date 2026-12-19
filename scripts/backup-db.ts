@@ -62,7 +62,8 @@ function run(): void {
 
   const size = statSync(targetPath).size;
   const localTarget = relative(process.cwd(), targetPath);
-  const shownTarget = localTarget && !localTarget.startsWith('..') ? localTarget : targetPath;
+  const shownTarget =
+    localTarget && !localTarget.startsWith('..') ? localTarget : targetPath;
   console.log(`[backup] Wrote ${shownTarget} (${formatBytes(size)}).`);
   console.log(
     `[backup] Verify it with: npm run backup:check -- ${shownTarget}`,

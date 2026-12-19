@@ -6,3 +6,6 @@ dist
 !.env.example
 screenshots
 /backups
+/test-results
+/playwright-report
+/blob-report

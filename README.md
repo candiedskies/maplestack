@@ -27,11 +27,14 @@ MapleStack source code is released under the [MIT License](LICENSE). See [Licens
 - **Backend:** Hono 5 on Node.js, `node:sqlite`, zod, `@node-rs/argon2`.
 - **Email:** Resend REST API through `fetch`. Confirmation and reset emails are queued in the SQLite `email_outbox` table, retried with backoff and resumed after a restart. In development, email messages print in the API log.
 - **Database:** SQLite in WAL mode. Tables are created on startup. The 9 starter top-list servers are seeded on startup.
+- **Checks:** ESLint 10 (JavaScript and TypeScript recommended rules, React Hooks and React Refresh), Prettier and Playwright Chromium smoke tests.
 
 ## Requirements
 
 - Node.js 24 or newer. Verified with Node `v24.22.1` and npm `11.19.1`. `package.json` declares this with `engines`.
 - Node runs the TypeScript server files directly and uses the built-in `node:sqlite` module.
+- For browser tests, install Playwright Chromium once with `npx playwright install chromium` (on Linux CI use `npx playwright install --with-deps chromium`).
+- `tsc` and lint use two npm aliases: `typescript` resolves to `@typescript/typescript6` for the TypeScript 6.0 API that typescript-eslint requires, and `@typescript/native` resolves to TypeScript 7 for `tsc`. Keep both aliases when updating TypeScript.
 
 ## Start locally
 
@@ -70,7 +73,10 @@ Development defaults:
 | `npm run dev:api` | API with `node --watch server/index.ts`. |
 | `npm run build` | Typechecks client and server, then builds the frontend to `dist/`. |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `server`. |
-| `npm test` / `npm run test:api` | Runs the 20 API tests with `node --test server/api.test.ts`. |
+| `npm run lint` | Runs ESLint over source, server, scripts, tests and config files. |
+| `npm run format:check` | Checks formatting with Prettier. Markdown, `public/`, build output, backups and test reports are ignored. |
+| `npm test` / `npm run test:api` | Runs the 21 API tests with `node --test server/api.test.ts`. |
+| `npm run test:e2e` | Builds the frontend and runs 12 Playwright Chromium smoke tests with a temporary database and a JSONL fake mail sink. No real email or GitHub request is made. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
 | `npm run backup` | Writes a consistent SQLite backup with `VACUUM INTO` through `scripts/backup-db.ts`. Uses `DATABASE_PATH` and `BACKUP_DIR` (default `backups`); an optional path argument sets the output file. |
 | `npm run backup:check` | Restores a backup to a temporary path and checks integrity, foreign keys and core table counts through `scripts/restore-check.ts`. Uses an optional path argument or the newest `.db` file in `BACKUP_DIR`. |
@@ -94,7 +100,7 @@ Copy the names from `.env.example` into your environment. Never put secret value
 | `APP_BASE_URL` | Production | `http://localhost:3000` in dev | Public frontend origin used in email links. Must be an `https://` origin with no path, query or hash in production. |
 | `RESEND_API_KEY` | Production | Empty | Resend API key. When empty in development, emails print in the API log. |
 | `EMAIL_FROM` | Production | `MapleStack <noreply@localhost>` in dev | Sender address on a verified Resend domain. Must contain a valid email address. |
-| `ADMIN_EMAILS` | No | Empty | Comma-separated staff email allowlist. Entries are trimmed, lowercased, deduplicated and must be valid email addresses. An invalid entry stops startup in development and production. |
+| `ADMIN_EMAILS` | No | Empty | Comma-separated staff email allowlist. Entries are trimmed, lowercased, deduplicated and must be valid email addresses. An invalid entry stops startup in development and production. Staff routes also require the account to confirm its email address. |
 | `NODE_ENV` | No | Development | `production` enables production checks, HTTPS-only cookies with the `__Host-` prefix, and static hosting of `dist/`. |
 
 Production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY` or `EMAIL_FROM` is missing or invalid. Startup also fails in development and production when `PORT`, `TRUST_PROXY` or `APP_ORIGINS` is invalid, or when any `ADMIN_EMAILS` entry is not a valid email address. Production also requires `https://` entries in `APP_ORIGINS`.
@@ -134,6 +140,7 @@ Important production notes:
 .
 ├── scripts/
 │   ├── backup-db.ts      # WAL-safe SQLite backup (VACUUM INTO)
+│   ├── e2e-server.ts     # Serves dist and the API for E2E with a temp DB and fake mail sink
 │   └── restore-check.ts  # Restore a backup to a temp path and check core table counts
 ├── deploy/
 │   ├── nginx.conf.example # TLS, HTTP/2, compression, timeouts and proxy headers
@@ -148,7 +155,12 @@ Important production notes:
 │   ├── outbox.ts         # SQLite email outbox with backoff retries
 │   ├── log.ts            # JSON log line helpers
 │   ├── validation.ts     # zod request schemas
-│   └── api.test.ts       # Node test suite (20 tests)
+│   └── api.test.ts       # Node API test suite (21 tests)
+├── tests/
+│   └── e2e/
+│       ├── smoke.spec.ts      # Serial Playwright smoke flow (12 tests)
+│       ├── helpers.ts         # Mail sink reader and API sign-up helper
+│       └── global-teardown.ts # Removes the temporary E2E directory
 ├── src/
 │   ├── App.tsx           # Routes
 │   ├── main.tsx          # React entry and font imports
@@ -175,6 +187,10 @@ Important production notes:
 ├── LICENSE               # MIT license for the MapleStack source code
 ├── package.json
 ├── package-lock.json
+├── eslint.config.js
+├── .prettierrc.json
+├── .prettierignore
+├── playwright.config.ts
 ├── vite.config.ts
 ├── tsconfig.json
 ├── tsconfig.server.json
@@ -209,13 +225,29 @@ npm test
 
 The suite uses temporary databases and a fake mailer. It does not touch `data/maplestack.db` or call real network services.
 
-GitHub Actions runs the same checks on pushes and pull requests: `npm ci`, `npm run typecheck`, `npm run build`, `npm test` and `npm audit --omit=dev`.
+GitHub Actions runs these checks on pushes and pull requests: `npm ci`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build`, `npm test`, `npx playwright install --with-deps chromium`, `npm run test:e2e` and `npm audit --omit=dev`.
+
+Lint and format checks:
+
+```bash
+npm run lint
+npm run format:check
+```
+
+Browser smoke tests:
+
+```bash
+npm run test:e2e
+```
+
+`npm run test:e2e` builds the app, starts `scripts/e2e-server.ts` on `127.0.0.1:4173` with development cookies and headers, and uses `/tmp/maplestack-e2e` for the temporary SQLite database and `emails.jsonl` fake mail sink. The fake mailer captures confirmation emails locally; the suite never calls Resend or GitHub. The 12 serial tests cover public routes at 1440 px and 390 px without horizontal overflow, old `/owners` links keeping query tokens, the theme toggle, the project modal deep link, guest saves and launch progress, sign-up and confirmation with guest merge, sign-out and sign-in, adding and editing a listing, staff hide and restore, suggestion review, deleting a listing and account deletion. The test server and `globalTeardown` remove the temporary database and mail sink after the run.
 
 Last verified on 2026-12-19:
 
 - `npm run typecheck` passed.
 - `npm run build` passed.
-- `npm test` passed (20 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, project and resource submissions, staff suggestion review, `ADMIN_EMAILS` parsing, account saved items, launch progress, guest merge, account settings/deletion, health failure, strict config and origin checks, static caching and 404s, structured logs and email outbox retries/restart.
+- Task 13 automated checks and documentation: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` and `npm test` (21 tests, 0 failures) passed. `npm run test:e2e` passed 12 Playwright Chromium tests with a temporary database and fake mail sink. The temporary E2E database, mail sink, test output and helper artifacts were removed afterward. All local Markdown links and anchors were checked.
+- `npm test` passed (21 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, project and resource submissions, staff suggestion review, confirmed staff gate, merge isolation, `ADMIN_EMAILS` parsing, account saved items, launch progress, guest merge, account settings/deletion, health failure, strict config and origin checks, static caching and 404s, structured logs and email outbox retries/restart.
 - Task 10 server hardening passed under `npm start` with a temporary database: invalid production config exited 1 with a clear message; `/api/health` returned `200 {"ok":true}` with `Cache-Control: no-store` and `X-Request-Id`; a hashed `/assets/*.js` file returned `200` with `Cache-Control: public, max-age=31536000, immutable`; missing `/assets/missing.js` returned `404` with `no-store`; `/toplist` returned `200` with `no-cache`; and the server log showed JSON request lines. The server stopped cleanly on `SIGTERM`.
 - Task 12 legal and trust pages passed `npm run typecheck`, `npm run build` and `npm test` (20 tests). A temporary-database production `npm start` smoke check returned `200` `text/html` with `no-cache`, the SPA shell and the CSP header for `/privacy` and `/terms`. Dev-preview browser checks with a temporary database passed for `/privacy` and `/terms`: titles, canonical URLs and `index, follow` robots; 8 privacy sections and 10 terms sections with matching table-of-contents links; the table-of-contents anchor moved to `#saved-items`; the Privacy-to-Terms link worked; the footer linked to both legal pages and `mailto:contact@maplestack.example`; `/account` showed the legal note with Terms, Privacy and Report abuse links; no horizontal overflow at 1440 px or 390 px; dark-theme surfaces; and coarse-pointer legal, footer and Account note links measured at least 44 px. Screenshots of Privacy at 1440 px, Terms in dark theme at 390 px and Account at 390 px were reviewed. The contact email fit on one line at 390 px after its font size was set to 14.5 px. The temporary dev servers and database were removed afterward.
 - Task 12 fresh-eyes review fixes passed `npm run typecheck`, `npm run build` and `npm test` (20 tests). Browser re-checks with a temporary database confirmed the updated legal text and contact email, direct `/privacy#saved-items` and mobile `/terms#reports` fragment loads that clear the sticky header (section at 88 px and 8 px), 44 px coarse-pointer legal contact and table-of-contents links, and Account legal-note Terms/Privacy links kept inline-flex at 44 px with no horizontal overflow at 390 px. The temporary dev servers and database were removed afterward.
@@ -227,7 +259,7 @@ Last verified on 2026-12-19:
 - Earlier browser checks passed for `/account` as guest and signed-in user, `/owners/confirm?token=bad` redirecting to `/account/confirm?token=bad` and keeping the token, and adding, editing and deleting a listing from My servers. Task 6 browser checks passed for project and resource bookmarks, Saved filters, guest saves and launch progress, the sign-in merge, and My Stack at empty, partial and full lists (1/1/1, 32/16/5 and empty) at 390 px and 1440 px with no horizontal overflow. The checks also covered dark theme, remove buttons and step links to `/resources#step-...`; they used a temporary database and `APP_ORIGINS` set to the preview origin. A follow-up browser check delayed `/api/account/state` by 4 seconds and confirmed bookmark and launch-progress controls stayed disabled, early clicks wrote no guest or API data, and controls worked after signed-in (200) and guest (401) responses. A review then added the `ready` guard for failed first loads; `npm run typecheck` and `npm run build` passed, but the failed-first-load path was not browser-checked.
 - Production CSP smoke check passed under `npm start`: the response header allows `https://api.github.com`, and the production bundle synced all 32 GitHub repos with 200 responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test also asserts the GitHub API source in `connect-src`.
 
-There are no frontend unit tests, end-to-end tests, lint script or format script.
+There are no frontend unit tests yet. The Playwright suite is a serial smoke flow and runs on Chromium only; it uses a temporary database and fake mail, so it does not replace the manual staging checklist in [docs/HANDOFF.md](docs/HANDOFF.md#manual-smoke-checklist-after-deployment).
 
 ## License and legal
 

@@ -81,9 +81,7 @@ async function request<T>(
       throw new ApiError('Request cancelled.', 0, 'aborted');
     }
     const name =
-      error instanceof DOMException || error instanceof Error
-        ? error.name
-        : '';
+      error instanceof DOMException || error instanceof Error ? error.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') {
       throw new ApiError(
         'The server took too long to respond. Try again.',
@@ -172,13 +170,10 @@ export const api = {
   },
 
   resendConfirmation(email: string): Promise<{ ok: true; message: string }> {
-    return request<{ ok: true; message: string }>(
-      '/api/auth/confirm/resend',
-      {
-        method: 'POST',
-        body: jsonBody({ email }),
-      },
-    );
+    return request<{ ok: true; message: string }>('/api/auth/confirm/resend', {
+      method: 'POST',
+      body: jsonBody({ email }),
+    });
   },
 
   forgotPassword(email: string): Promise<{ ok: true; message: string }> {
@@ -225,17 +220,15 @@ export const api = {
   },
 
   setStep(stepId: string): Promise<AccountState> {
-    return request<AccountState>(
-      `/api/account/progress/${encodeId(stepId)}`,
-      { method: 'PUT' },
-    );
+    return request<AccountState>(`/api/account/progress/${encodeId(stepId)}`, {
+      method: 'PUT',
+    });
   },
 
   clearStep(stepId: string): Promise<AccountState> {
-    return request<AccountState>(
-      `/api/account/progress/${encodeId(stepId)}`,
-      { method: 'DELETE' },
-    );
+    return request<AccountState>(`/api/account/progress/${encodeId(stepId)}`, {
+      method: 'DELETE',
+    });
   },
 
   changePassword(

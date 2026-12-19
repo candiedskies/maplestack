@@ -1,9 +1,5 @@
 export type ProjectCategory =
-  | 'Server emulator'
-  | 'Client'
-  | 'Developer tool'
-  | 'Library'
-  | 'AI & research';
+  'Server emulator' | 'Client' | 'Developer tool' | 'Library' | 'AI & research';
 
 export interface RepoStats {
   stars: number;

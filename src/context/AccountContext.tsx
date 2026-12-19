@@ -215,7 +215,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const key = kind === 'project' ? 'projects' : 'resources';
       setSaved((current) => {
         if (!current[key].includes(id)) return current;
-        const next = { ...current, [key]: current[key].filter((item) => item !== id) };
+        const next = {
+          ...current,
+          [key]: current[key].filter((item) => item !== id),
+        };
         writeGuestSaved(next);
         return next;
       });

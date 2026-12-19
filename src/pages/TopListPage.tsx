@@ -64,9 +64,7 @@ function PodiumCard({
   busy,
   onVote,
 }: PodiumCardProps) {
-  const eligibleAt = votedAt
-    ? new Date(votedAt).getTime() + cooldownMs
-    : 0;
+  const eligibleAt = votedAt ? new Date(votedAt).getTime() + cooldownMs : 0;
   const cooling = eligibleAt > now;
   const remaining = cooling
     ? timeUntil(new Date(eligibleAt).toISOString(), now)
@@ -120,7 +118,9 @@ function PodiumCard({
         <div className="podium-meta">
           <div className="podium-meta-item">
             <span className="meta-label">Votes</span>
-            <strong className="podium-votes">{formatCompact(server.votes)}</strong>
+            <strong className="podium-votes">
+              {formatCompact(server.votes)}
+            </strong>
           </div>
           <div className="podium-meta-item" title={onlineTitle}>
             <span className="meta-label">
@@ -154,9 +154,7 @@ function PodiumCard({
           </a>
         </div>
 
-        {cooling ? (
-          <p className="next-vote">Next vote in {remaining}</p>
-        ) : null}
+        {cooling ? <p className="next-vote">Next vote in {remaining}</p> : null}
       </div>
     </article>
   );
@@ -263,18 +261,10 @@ export function TopListPage() {
   );
 
   const hasControls = query.trim() !== '' || era !== 'all' || sort !== 'rank';
-  const showPodium =
-    !hasControls &&
-    !loading &&
-    !error &&
-    podium.length === 3;
+  const showPodium = !hasControls && !loading && !error && podium.length === 3;
 
   const listServers = useMemo(() => {
-    const terms = query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
     const list = ranked.filter((server) => {
       if (era !== 'all' && server.era !== era) return false;
@@ -311,9 +301,7 @@ export function TopListPage() {
 
     return [...list].sort(
       (a, b) =>
-        b.votes - a.votes ||
-        a.order - b.order ||
-        a.name.localeCompare(b.name),
+        b.votes - a.votes || a.order - b.order || a.name.localeCompare(b.name),
     );
   }, [ranked, query, era, sort]);
 
@@ -328,9 +316,7 @@ export function TopListPage() {
   async function handleVote(server: PublicServer) {
     if (!data || votingId) return;
     const last = data.votedAt[server.id];
-    const eligibleAt = last
-      ? new Date(last).getTime() + cooldownMs
-      : 0;
+    const eligibleAt = last ? new Date(last).getTime() + cooldownMs : 0;
 
     if (eligibleAt > Date.now()) {
       setNow(Date.now());
@@ -349,9 +335,7 @@ export function TopListPage() {
           ? {
               ...previous,
               servers: previous.servers.map((item) =>
-                item.id === server.id
-                  ? { ...item, votes: result.votes }
-                  : item,
+                item.id === server.id ? { ...item, votes: result.votes } : item,
               ),
               votedAt: { ...previous.votedAt, [server.id]: result.votedAt },
               myVotes: result.myVotes,
@@ -418,8 +402,7 @@ export function TopListPage() {
                 {formatNumber(totalVotes)} votes
               </span>
               <span className="hero-chip">
-                <Timer size={15} aria-hidden="true" />
-                1 vote per world / 24h
+                <Timer size={15} aria-hidden="true" />1 vote per world / 24h
               </span>
               <span className="hero-chip">
                 <Check size={15} aria-hidden="true" />
@@ -604,9 +587,7 @@ export function TopListPage() {
                 return (
                   <div className="server-row" role="row" key={server.id}>
                     <div className="rank-cell" role="cell">
-                      <span
-                        className={`rank-number${rank <= 3 ? ' top' : ''}`}
-                      >
+                      <span className={`rank-number${rank <= 3 ? ' top' : ''}`}>
                         #{rank}
                       </span>
                     </div>
@@ -701,10 +682,9 @@ export function TopListPage() {
             <Info size={14} aria-hidden="true" />
             <span>
               Votes are counted on the server. Starter votes are demo values;
-              new listings start at 0. Player counts are public snapshots
-              (hover a count for its source and date), not live numbers.
-              Listings are added by confirmed accounts, and staff can remove
-              abusive entries.
+              new listings start at 0. Player counts are public snapshots (hover
+              a count for its source and date), not live numbers. Listings are
+              added by confirmed accounts, and staff can remove abusive entries.
             </span>
           </p>
         </div>
