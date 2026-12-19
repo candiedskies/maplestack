@@ -360,6 +360,9 @@ export function AccountPage() {
       setSubmitOpen(false);
       setEditingServer(null);
       setConfirmDeleteId(null);
+      setAuthMode('login');
+      setAuthError(null);
+      setAuthNotice('Your session expired. Sign in again.');
       return true;
     }
     return false;

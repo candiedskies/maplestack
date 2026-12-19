@@ -85,7 +85,9 @@ export function AccountSubmissions() {
 
                 {notes ? (
                   <p className="submission-note">
-                    <strong>Your note:</strong> {notes}
+                    <span>
+                      <strong>Your note:</strong> {notes}
+                    </span>
                   </p>
                 ) : null}
 

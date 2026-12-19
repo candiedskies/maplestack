@@ -278,7 +278,12 @@ export function ProjectsPage() {
       await api.createSubmission(draft);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        void refresh().catch(() => undefined);
+        setSubmissionOpen(false);
+        setSubmissionNotice(
+          'Your session expired. Sign in again to send a suggestion.',
+        );
+        await refresh().catch(() => undefined);
+        return;
       }
       throw error;
     }
