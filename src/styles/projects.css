@@ -183,8 +183,19 @@
   border-radius: 20px;
   background: var(--panel);
   box-shadow: 0 4px 0 rgba(93, 59, 30, 0.14);
-  cursor: pointer;
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.project-card-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 20px;
+}
+
+.project-card .bookmark-btn {
+  position: relative;
+  z-index: 2;
 }
 
 .project-card:hover {

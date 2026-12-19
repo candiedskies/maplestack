@@ -12,6 +12,7 @@ import {
   formatRelative,
   getProjectStatus,
   statusHint,
+  toHttpUrl,
 } from '../lib/format';
 import type { Project } from '../types';
 import { BookmarkButton } from './BookmarkButton';
@@ -52,6 +53,7 @@ export function ProjectModal({
   const status = getProjectStatus(stats, syncedAt);
   const categoryKey = CATEGORY_KEY[project.category];
   const repoUrl = `https://github.com/${project.repo}`;
+  const homepageUrl = toHttpUrl(stats.homepage);
 
   return (
     <Modal
@@ -138,10 +140,10 @@ export function ProjectModal({
             Open on GitHub
             <ArrowUpRight size={17} aria-hidden="true" />
           </a>
-          {stats.homepage ? (
+          {homepageUrl ? (
             <a
               className="btn btn-ghost"
-              href={stats.homepage}
+              href={homepageUrl}
               target="_blank"
               rel="noreferrer"
             >

@@ -509,9 +509,10 @@ When `NODE_ENV=production`:
 
 - Non-API `GET` requests serve files from `./dist`.
 - Hashed files under `/assets/*` that exist get `Cache-Control: public, max-age=31536000, immutable`.
-- `index.html`, root static files and the SPA fallback get `Cache-Control: no-cache`.
-- Missing `/assets/*` paths (including `/assets` and `/assets/`) return plain text `404 Not found.` with `Cache-Control: no-store`. Missing file-like paths (the last path segment contains a dot, for example `/robots.txt` or `/missing.png`) also return `404`; they never fall back to `index.html`.
-- Only extensionless non-API `GET` paths fall back to `./dist/index.html` so React Router can handle app routes.
+- `index.html`, root static files and the SPA fallback get `Cache-Control: no-cache`. The server replaces the `__APP_BASE_URL__` placeholder in `index.html` with `APP_BASE_URL`, so the initial canonical, Open Graph and Twitter tags use the public origin. Client pages update the title, description, canonical link, Open Graph/Twitter tags and `robots` meta (`noindex` for `/account*`).
+- `/robots.txt` and `/sitemap.xml` are served from the `dist` templates with `__APP_BASE_URL__` replaced by `APP_BASE_URL` and `Cache-Control: no-cache`. They return `404` with `no-store` if the files are missing from `dist`. Robots disallows `/account`, `/owners` and `/api/`.
+- Missing `/assets/*` paths (including `/assets` and `/assets/`) return plain text `404 Not found.` with `Cache-Control: no-store`. Missing file-like paths (the last path segment contains a dot, for example `/missing.png`) also return `404`; they never fall back to `index.html`.
+- Only extensionless non-API `GET` paths fall back to `./dist/index.html` so React Router can handle app routes. Unknown client routes render the not-found page (no redirect).
 - Unknown API paths still return JSON `404`.
 - The server must be started from the repository root (the static root is relative).
 

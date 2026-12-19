@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
@@ -1771,7 +1772,44 @@ export function createApp(
   if (config.serveFrontend) {
     const staticRoot = resolve(options.staticRoot ?? 'dist');
     const staticFiles = serveStatic({ root: staticRoot });
-    const indexFile = serveStatic({ path: join(staticRoot, 'index.html') });
+    const basePlaceholder = '__APP_BASE_URL__';
+
+    function readTemplate(name: string): string | null {
+      try {
+        return readFileSync(join(staticRoot, name), 'utf8');
+      } catch {
+        return null;
+      }
+    }
+
+    function withBaseUrl(content: string): string {
+      return content.replaceAll(basePlaceholder, config.appBaseUrl);
+    }
+
+    function serveIndex(c: Context): Response {
+      const content = readTemplate('index.html');
+      if (content === null) {
+        c.header('Cache-Control', 'no-store');
+        return c.text('Not found.', 404);
+      }
+      return c.html(withBaseUrl(content));
+    }
+
+    // robots.txt and sitemap.xml carry the public origin from APP_BASE_URL.
+    for (const [path, file, type] of [
+      ['/robots.txt', 'robots.txt', 'text/plain; charset=utf-8'],
+      ['/sitemap.xml', 'sitemap.xml', 'application/xml; charset=utf-8'],
+    ] as const) {
+      app.get(path, (c) => {
+        const content = readTemplate(file);
+        if (content === null) {
+          c.header('Cache-Control', 'no-store');
+          return c.text('Not found.', 404);
+        }
+        c.header('Cache-Control', 'no-cache');
+        return c.body(withBaseUrl(content), 200, { 'Content-Type': type });
+      });
+    }
 
     // Hashed build files never change, so browsers can keep them for a year.
     app.get(
@@ -1805,6 +1843,11 @@ export function createApp(
           c.res.status === 200 ? 'no-cache' : 'no-store',
         );
       },
+      (c, next) => {
+        const path = c.req.path;
+        if (path === '/' || path === '/index.html') return serveIndex(c);
+        return next();
+      },
       staticFiles,
       (c, next) => {
         const path = c.req.path;
@@ -1812,7 +1855,7 @@ export function createApp(
         if (lastSegment.includes('.')) return c.text('Not found.', 404);
         return next();
       },
-      indexFile,
+      serveIndex,
     );
   } else {
     app.get('*', (c) =>

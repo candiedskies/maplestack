@@ -32,7 +32,8 @@ import {
   formatOnline,
   timeUntil,
 } from '../lib/format';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, isAbortError } from '../lib/api';
+import { usePageMeta } from '../lib/seo';
 import type { PublicServer, ServerEra, ToplistResponse } from '../types';
 
 const PODIUM_LABELS: Record<number, string> = {
@@ -162,6 +163,12 @@ function PodiumCard({
 }
 
 export function TopListPage() {
+  usePageMeta({
+    title: 'Server top list — MapleStack',
+    description:
+      'Vote for the MapleStory private servers you love, once every 24 hours, and browse the community-ranked top list by era, rates and votes.',
+    path: '/toplist',
+  });
   const [data, setData] = useState<ToplistResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -177,11 +184,12 @@ export function TopListPage() {
     setToast({ id: Date.now(), text });
   }, []);
 
-  const loadToplist = useCallback(async () => {
+  const loadToplist = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await api.getToplist();
+      const result = await api.getToplist({ signal });
+      if (signal?.aborted) return;
       setData(result);
       setNow(Date.now());
       if (!viewTracked.current) {
@@ -189,18 +197,21 @@ export function TopListPage() {
         void api.trackToplistView().catch(() => undefined);
       }
     } catch (err) {
+      if (isAbortError(err)) return;
       setError(
         err instanceof ApiError
           ? err.message
           : 'Could not load the top list. Try again.',
       );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadToplist();
+    const controller = new AbortController();
+    void loadToplist(controller.signal);
+    return () => controller.abort();
   }, [loadToplist]);
 
   useEffect(() => {
@@ -564,15 +575,21 @@ export function TopListPage() {
               </button>
             </div>
           ) : (
-            <div className="server-table-wrap">
-              <div className="server-table-head" aria-hidden="true">
-                <span>#</span>
-                <span>Server</span>
-                <span>Version</span>
-                <span>Rates</span>
-                <span>Online</span>
-                <span>Votes</span>
-                <span />
+            <div
+              className="server-table-wrap"
+              role="table"
+              aria-label="Server rankings"
+            >
+              <div className="server-table-head" role="row">
+                <span role="columnheader">#</span>
+                <span role="columnheader">Server</span>
+                <span role="columnheader">Version</span>
+                <span role="columnheader">Rates</span>
+                <span role="columnheader">Online</span>
+                <span role="columnheader">Votes</span>
+                <span role="columnheader">
+                  <span className="sr-only">Actions</span>
+                </span>
               </div>
 
               {displayed.map((server) => {
@@ -585,8 +602,8 @@ export function TopListPage() {
                 const visitHref = `/api/go/${encodeURIComponent(server.id)}`;
 
                 return (
-                  <div className="server-row" key={server.id}>
-                    <div className="rank-cell">
+                  <div className="server-row" role="row" key={server.id}>
+                    <div className="rank-cell" role="cell">
                       <span
                         className={`rank-number${rank <= 3 ? ' top' : ''}`}
                       >
@@ -594,7 +611,7 @@ export function TopListPage() {
                       </span>
                     </div>
 
-                    <div className="server-main">
+                    <div className="server-main" role="cell">
                       <div
                         className={`server-avatar cover-${server.cover}`}
                         aria-hidden="true"
@@ -622,16 +639,25 @@ export function TopListPage() {
                     </div>
 
                     <div className="server-facts">
-                      <div className="fact fact-version" data-label="Version">
+                      <div
+                        className="fact fact-version"
+                        data-label="Version"
+                        role="cell"
+                      >
                         <span className="version-chip">{server.version}</span>
                       </div>
-                      <div className="fact fact-rates" data-label="Rates">
+                      <div
+                        className="fact fact-rates"
+                        data-label="Rates"
+                        role="cell"
+                      >
                         {server.rates ?? 'See site'}
                       </div>
                       <div
                         className="fact fact-online"
                         data-label="Online"
                         title={onlineTitle}
+                        role="cell"
                       >
                         <span className="online-number">
                           {formatOnline(server.online)}
@@ -639,12 +665,12 @@ export function TopListPage() {
                       </div>
                     </div>
 
-                    <div className="cell-votes">
+                    <div className="cell-votes" role="cell">
                       <strong>{formatCompact(server.votes)}</strong>
                       <span>votes</span>
                     </div>
 
-                    <div className="cell-action">
+                    <div className="cell-action" role="cell">
                       <VoteButton
                         compact
                         serverName={server.name}

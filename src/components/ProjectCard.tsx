@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { ArrowUpRight, Clock, GitFork, Star } from 'lucide-react';
 import { CATEGORY_KEY, STATUS_LABEL } from '../data/projects';
 import { BookmarkButton } from './BookmarkButton';
@@ -14,32 +15,21 @@ import type { Project } from '../types';
 interface ProjectCardProps {
   project: Project;
   syncedAt: string;
-  onOpen: (project: Project) => void;
 }
 
-export function ProjectCard({
-  project,
-  syncedAt,
-  onOpen,
-}: ProjectCardProps) {
+export function ProjectCard({ project, syncedAt }: ProjectCardProps) {
   const status = getProjectStatus(project.stats, syncedAt);
   const categoryKey = CATEGORY_KEY[project.category];
+  const detailPath = `/?project=${encodeURIComponent(project.repo)}`;
 
   return (
-    <article
-      className="project-card"
-      role="button"
-      tabIndex={0}
-      aria-label={`Open details for ${project.name}`}
-      onClick={() => onOpen(project)}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen(project);
-        }
-      }}
-    >
+    <article className="project-card">
+      <Link
+        className="project-card-link"
+        to={detailPath}
+        aria-label={`Open details for ${project.name}`}
+      />
+
       <div className="project-top">
         <span className={`cat-chip cat-${categoryKey}`}>{project.category}</span>
         <div className="project-top-right">

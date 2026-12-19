@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError, isAbortError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import {
   SUBMISSION_KIND_LABEL,
@@ -44,6 +44,8 @@ export function AccountModeration({
   const onAuthFailureRef = useRef(onAuthFailure);
   const submissionRequest = useRef(0);
   const serverRequest = useRef(0);
+  const submissionController = useRef<AbortController | null>(null);
+  const serverController = useRef<AbortController | null>(null);
 
   const [filter, setFilter] = useState<SubmissionStatus>('pending');
   const [submissions, setSubmissions] = useState<ModerationSubmission[]>([]);
@@ -65,10 +67,15 @@ export function AccountModeration({
   const loadSubmissions = useCallback(async (status: SubmissionStatus) => {
     const requestId = submissionRequest.current + 1;
     submissionRequest.current = requestId;
+    submissionController.current?.abort();
+    const controller = new AbortController();
+    submissionController.current = controller;
     setSubmissionsLoading(true);
     setSubmissionsError(null);
     try {
-      const result = await api.getAdminSubmissions(status);
+      const result = await api.getAdminSubmissions(status, {
+        signal: controller.signal,
+      });
       if (submissionRequest.current !== requestId) return;
       setSubmissions(result.submissions);
       setNotes(
@@ -81,6 +88,7 @@ export function AccountModeration({
       );
     } catch (error) {
       if (submissionRequest.current !== requestId) return;
+      if (isAbortError(error)) return;
       if (await onAuthFailureRef.current(error)) return;
       setSubmissionsError(
         error instanceof ApiError
@@ -97,14 +105,18 @@ export function AccountModeration({
   const loadServers = useCallback(async () => {
     const requestId = serverRequest.current + 1;
     serverRequest.current = requestId;
+    serverController.current?.abort();
+    const controller = new AbortController();
+    serverController.current = controller;
     setServersLoading(true);
     setServersError(null);
     try {
-      const result = await api.getAdminServers();
+      const result = await api.getAdminServers({ signal: controller.signal });
       if (serverRequest.current !== requestId) return;
       setServers(result.servers);
     } catch (error) {
       if (serverRequest.current !== requestId) return;
+      if (isAbortError(error)) return;
       if (await onAuthFailureRef.current(error)) return;
       setServersError(
         error instanceof ApiError
@@ -125,6 +137,14 @@ export function AccountModeration({
   useEffect(() => {
     void loadServers();
   }, [loadServers]);
+
+  useEffect(
+    () => () => {
+      submissionController.current?.abort();
+      serverController.current?.abort();
+    },
+    [],
+  );
 
   async function reviewSubmission(
     submission: ModerationSubmission,

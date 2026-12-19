@@ -1,10 +1,35 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AccountProvider } from './context/AccountContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
-import { AccountPage } from './pages/AccountPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { ResourcesPage } from './pages/ResourcesPage';
-import { TopListPage } from './pages/TopListPage';
+import { RouteFallback } from './components/RouteFallback';
+
+const AccountPage = lazy(() =>
+  import('./pages/AccountPage').then((module) => ({
+    default: module.AccountPage,
+  })),
+);
+const ProjectsPage = lazy(() =>
+  import('./pages/ProjectsPage').then((module) => ({
+    default: module.ProjectsPage,
+  })),
+);
+const ResourcesPage = lazy(() =>
+  import('./pages/ResourcesPage').then((module) => ({
+    default: module.ResourcesPage,
+  })),
+);
+const TopListPage = lazy(() =>
+  import('./pages/TopListPage').then((module) => ({
+    default: module.TopListPage,
+  })),
+);
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage').then((module) => ({
+    default: module.NotFoundPage,
+  })),
+);
 
 function OwnersRedirect() {
   const location = useLocation();
@@ -20,21 +45,25 @@ function OwnersRedirect() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AccountProvider>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route path="/" element={<ProjectsPage />} />
-            <Route path="/resources" element={<ResourcesPage />} />
-            <Route path="/toplist" element={<TopListPage />} />
-            <Route path="/account" element={<AccountPage />} />
-            <Route path="/account/confirm" element={<AccountPage />} />
-            <Route path="/account/reset" element={<AccountPage />} />
-            <Route path="/owners" element={<OwnersRedirect />} />
-            <Route path="/owners/*" element={<OwnersRedirect />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
-      </AccountProvider>
+      <ErrorBoundary>
+        <AccountProvider>
+          <Suspense fallback={<RouteFallback fullPage />}>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route path="/" element={<ProjectsPage />} />
+                <Route path="/resources" element={<ResourcesPage />} />
+                <Route path="/toplist" element={<TopListPage />} />
+                <Route path="/account" element={<AccountPage />} />
+                <Route path="/account/confirm" element={<AccountPage />} />
+                <Route path="/account/reset" element={<AccountPage />} />
+                <Route path="/owners" element={<OwnersRedirect />} />
+                <Route path="/owners/*" element={<OwnersRedirect />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
+          </Suspense>
+        </AccountProvider>
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }

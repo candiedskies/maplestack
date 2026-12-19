@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowDown,
@@ -26,7 +26,8 @@ import {
   REPO_SNAPSHOT_AT,
 } from '../data/projects';
 import { api, ApiError } from '../lib/api';
-import { formatDate } from '../lib/format';
+import { formatDate, toHttpUrl } from '../lib/format';
+import { usePageMeta } from '../lib/seo';
 import { loadJson, saveJson } from '../lib/storage';
 import type {
   Project,
@@ -65,6 +66,13 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'name', label: 'Name A–Z' },
 ];
 
+function sanitizeStats(stats: RepoStats): RepoStats {
+  return {
+    ...stats,
+    homepage: toHttpUrl(stats.homepage),
+  };
+}
+
 function readCache(): StatsCache | null {
   const cached = loadJson<StatsCache | null>(STATS_CACHE_KEY, null);
   if (
@@ -73,7 +81,13 @@ function readCache(): StatsCache | null {
     cached.stats &&
     typeof cached.stats === 'object'
   ) {
-    return cached;
+    const stats: Record<string, RepoStats> = {};
+    for (const [repo, entry] of Object.entries(cached.stats)) {
+      if (entry && typeof entry === 'object') {
+        stats[repo] = sanitizeStats(entry as RepoStats);
+      }
+    }
+    return { syncedAt: cached.syncedAt, stats };
   }
   return null;
 }
@@ -106,12 +120,24 @@ function mapGitHubRepo(
     createdAt: data.created_at || fallback.createdAt,
     pushedAt: data.pushed_at || fallback.pushedAt,
     archived: typeof data.archived === 'boolean' ? data.archived : fallback.archived,
-    homepage: data.homepage || null,
+    homepage: toHttpUrl(data.homepage),
   };
 }
 
+const PROJECTS_TITLE =
+  'MapleStack — Open MapleStory projects, resources & server top list';
+const PROJECTS_DESCRIPTION =
+  'MapleStack tracks public MapleStory emulator, client and tooling projects, collects developer resources, and hosts a community top list for private servers. Links only — no game files.';
+
 export function ProjectsPage() {
+  usePageMeta({
+    title: PROJECTS_TITLE,
+    description: PROJECTS_DESCRIPTION,
+    path: '/',
+  });
   const { user, refresh, saved } = useAccount();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const syncControllerRef = useRef<AbortController | null>(null);
   const [statsByRepo, setStatsByRepo] = useState<Record<string, RepoStats>>(
     () => {
       const cache = readCache();
@@ -141,7 +167,6 @@ export function ProjectsPage() {
   const [language, setLanguage] = useState('All');
   const [sort, setSort] = useState<SortKey>('pushed');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
   const [submissionOpen, setSubmissionOpen] = useState(false);
   const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
 
@@ -188,6 +213,13 @@ export function ProjectsPage() {
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
   }, [query, category, savedOnly, language, sort]);
+
+  useEffect(
+    () => () => {
+      syncControllerRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (language !== 'All' && !languages.some((item) => item.name === language)) {
@@ -252,8 +284,16 @@ export function ProjectsPage() {
     });
   }, [projects, query, category, savedOnly, language, sort, saved.projects]);
 
+  const selectedRepo = searchParams.get('project');
   const selectedProject =
     projects.find((project) => project.repo === selectedRepo) ?? null;
+
+  function closeProject() {
+    if (!searchParams.has('project')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('project');
+    setSearchParams(next, { replace: true });
+  }
 
   const hasFilters =
     query.trim() !== '' ||
@@ -295,6 +335,8 @@ export function ProjectsPage() {
   async function syncGitHub() {
     if (syncing) return;
 
+    const controller = new AbortController();
+    syncControllerRef.current = controller;
     setSyncing(true);
     setSyncDone(0);
     setSyncNotice(null);
@@ -316,6 +358,10 @@ export function ProjectsPage() {
               {
                 headers: { Accept: 'application/vnd.github+json' },
                 cache: 'no-store',
+                signal: AbortSignal.any([
+                  controller.signal,
+                  AbortSignal.timeout(15000),
+                ]),
               },
             );
             if (!response.ok) {
@@ -341,12 +387,19 @@ export function ProjectsPage() {
         }
       }
 
+      if (controller.signal.aborted) return;
       setSyncDone(Math.min(index + batchSize, repos.length));
       if (rateLimited) break;
     }
 
+    if (controller.signal.aborted) return;
+
     if (updated > 0) {
-      const stamp = new Date().toISOString();
+      // Keep the old sync time when some repos failed, so activity labels are
+      // not measured against a newer time than the data they describe.
+      const fullySynced =
+        !rateLimited && failed === 0 && updated === repos.length;
+      const stamp = fullySynced ? new Date().toISOString() : syncedAt;
       setStatsByRepo(next);
       setSyncedAt(stamp);
       saveJson(STATS_CACHE_KEY, { syncedAt: stamp, stats: next });
@@ -376,6 +429,9 @@ export function ProjectsPage() {
       });
     }
 
+    if (syncControllerRef.current === controller) {
+      syncControllerRef.current = null;
+    }
     setSyncing(false);
   }
 
@@ -449,6 +505,9 @@ export function ProjectsPage() {
                 src="/images/hero-village.jpg"
                 width={1184}
                 height={880}
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
                 alt="Pixel art village with mushroom cottages, maple trees and two small slimes"
               />
             </div>
@@ -697,7 +756,6 @@ export function ProjectsPage() {
                     key={project.id}
                     project={project}
                     syncedAt={syncedAt}
-                    onOpen={(item) => setSelectedRepo(item.repo)}
                   />
                 ))}
               </div>
@@ -761,7 +819,7 @@ export function ProjectsPage() {
       <ProjectModal
         project={selectedProject}
         syncedAt={syncedAt}
-        onClose={() => setSelectedRepo(null)}
+        onClose={closeProject}
       />
     </div>
   );

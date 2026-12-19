@@ -3262,7 +3262,10 @@ test('production static serving caches hashed assets and rejects missing files',
   try {
     const dist = join(dir, 'dist');
     mkdirSync(join(dist, 'assets'), { recursive: true });
-    writeFileSync(join(dist, 'index.html'), '<!doctype html><title>MapleStack app shell</title>');
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<!doctype html><meta name="app-base-url" content="__APP_BASE_URL__" /><title>MapleStack app shell</title>',
+    );
     writeFileSync(join(dist, 'assets', 'app-abc123.js'), 'console.log("asset");');
     writeFileSync(join(dist, 'favicon.svg'), '<svg></svg>');
     const { app, cleanup } = setupApp(
@@ -3312,12 +3315,39 @@ test('production static serving caches hashed assets and rejects missing files',
       assert.equal(icon.status, 200);
       assert.equal(icon.headers.get('cache-control'), 'no-cache');
 
-      for (const path of ['/missing.js', '/robots.txt', '/images/missing.png']) {
+      const pageHtml = await (await app.request(`${BASE}/`)).text();
+      assert.match(
+        pageHtml,
+        /<meta name="app-base-url" content="http:\/\/localhost:3000" \/>/,
+      );
+
+      for (const path of [
+        '/missing.js',
+        '/robots.txt',
+        '/sitemap.xml',
+        '/images/missing.png',
+      ]) {
         const missing = await app.request(`${BASE}${path}`);
         assert.equal(missing.status, 404, path);
         assert.equal(missing.headers.get('cache-control'), 'no-store', path);
         assert.doesNotMatch(await missing.text(), /MapleStack app shell/, path);
       }
+
+      writeFileSync(
+        join(dist, 'robots.txt'),
+        'User-agent: *\nSitemap: __APP_BASE_URL__/sitemap.xml\n',
+      );
+      writeFileSync(
+        join(dist, 'sitemap.xml'),
+        '<?xml version="1.0"?><urlset><url><loc>__APP_BASE_URL__/</loc></url></urlset>',
+      );
+      const robots = await app.request(`${BASE}/robots.txt`);
+      assert.equal(robots.status, 200);
+      assert.equal(robots.headers.get('cache-control'), 'no-cache');
+      assert.match(await robots.text(), /Sitemap: http:\/\/localhost:3000\/sitemap\.xml/);
+      const sitemap = await app.request(`${BASE}/sitemap.xml`);
+      assert.equal(sitemap.status, 200);
+      assert.match(await sitemap.text(), /<loc>http:\/\/localhost:3000\/<\/loc>/);
       assert.ok(
         logs.info.every((line) => {
           const entry = JSON.parse(line);

@@ -30,8 +30,9 @@ import { AccountSettings } from '../components/account/AccountSettings';
 import { AccountStack } from '../components/account/AccountStack';
 import { AccountSubmissions } from '../components/account/AccountSubmissions';
 import { useAccount } from '../context/AccountContext';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, isAbortError } from '../lib/api';
 import { formatCompact, formatDate, formatNumber } from '../lib/format';
+import { usePageMeta } from '../lib/seo';
 import type {
   AccountServer,
   AnalyticsResponse,
@@ -229,6 +230,17 @@ export function AccountPage() {
   const linkToken =
     new URLSearchParams(location.search).get('token')?.trim() ?? '';
 
+  usePageMeta({
+    title: isConfirmRoute
+      ? 'Confirm email — MapleStack'
+      : isResetRoute
+        ? 'Reset password — MapleStack'
+        : 'Account — MapleStack',
+    description:
+      'Sign in to your MapleStack account to manage server listings, saved projects and resources, launch progress and suggestions.',
+    noindex: true,
+  });
+
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -268,6 +280,28 @@ export function AccountPage() {
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
   const analyticsRequest = useRef(0);
+  const analyticsController = useRef<AbortController | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const resetPasswordRef = useRef<HTMLInputElement>(null);
+  const resetConfirmRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (authError?.field === 'email') emailRef.current?.focus();
+    else if (authError?.field === 'password') passwordRef.current?.focus();
+  }, [authError]);
+
+  useEffect(() => {
+    if (resetError?.field === 'password') resetPasswordRef.current?.focus();
+    else if (resetError?.field === 'confirm') resetConfirmRef.current?.focus();
+  }, [resetError]);
+
+  useEffect(
+    () => () => {
+      analyticsController.current?.abort();
+    },
+    [],
+  );
 
   const showToast = useCallback((text: string) => {
     setToast({ id: Date.now(), text });
@@ -318,15 +352,21 @@ export function AccountPage() {
     async (serverId: string, days: DayRange) => {
       const requestId = analyticsRequest.current + 1;
       analyticsRequest.current = requestId;
+      analyticsController.current?.abort();
+      const controller = new AbortController();
+      analyticsController.current = controller;
       setAnalyticsLoading(true);
       setAnalyticsError(null);
       setAnalytics(null);
       try {
-        const result = await api.getAnalytics(serverId, days);
+        const result = await api.getAnalytics(serverId, days, {
+          signal: controller.signal,
+        });
         if (analyticsRequest.current !== requestId) return;
         setAnalytics(result);
       } catch (err) {
         if (analyticsRequest.current !== requestId) return;
+        if (isAbortError(err)) return;
         if (err instanceof ApiError && err.status === 401) {
           await refresh().catch(() => undefined);
           setAnalyticsId(null);
@@ -347,6 +387,8 @@ export function AccountPage() {
 
   function closeAnalytics() {
     analyticsRequest.current += 1;
+    analyticsController.current?.abort();
+    analyticsController.current = null;
     setAnalyticsId(null);
     setAnalytics(null);
     setAnalyticsError(null);
@@ -792,6 +834,7 @@ export function AccountPage() {
                   <div className="field">
                     <label htmlFor="reset-password">New password</label>
                     <input
+                      ref={resetPasswordRef}
                       id="reset-password"
                       type="password"
                       value={resetPasswordValue}
@@ -821,6 +864,7 @@ export function AccountPage() {
                       Confirm new password
                     </label>
                     <input
+                      ref={resetConfirmRef}
                       id="reset-password-confirm"
                       type="password"
                       value={resetConfirmValue}
@@ -1039,6 +1083,7 @@ export function AccountPage() {
                   <div className="field">
                     <label htmlFor="owner-email">Email</label>
                     <input
+                      ref={emailRef}
                       id="owner-email"
                       type="email"
                       value={email}
@@ -1063,6 +1108,7 @@ export function AccountPage() {
                     <div className="field">
                       <label htmlFor="owner-password">Password</label>
                       <input
+                        ref={passwordRef}
                         id="owner-password"
                         type="password"
                         value={password}

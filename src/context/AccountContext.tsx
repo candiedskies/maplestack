@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { PROJECTS } from '../data/projects';
 import { LAUNCH_STEPS, RESOURCES } from '../data/resources';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, isAbortError } from '../lib/api';
 import { loadJson, removeKey, saveJson } from '../lib/storage';
 import type {
   AccountServer,
@@ -131,16 +131,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setSaved(readGuestSaved());
     setProgress(readGuestProgress());
 
     api
-      .getAccountState()
+      .getAccountState({ signal: controller.signal })
       .then((state) => {
         if (active) applyAccountState(state);
       })
       .catch((err: unknown) => {
-        if (!active) return;
+        if (!active || isAbortError(err)) return;
         if (err instanceof ApiError && err.status === 401) {
           resetToGuest();
           return;
@@ -157,6 +158,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [applyAccountState, resetToGuest]);
 

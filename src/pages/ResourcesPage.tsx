@@ -26,6 +26,7 @@ import {
   RESOURCE_CATEGORY_KEY,
 } from '../data/resources';
 import { api, ApiError } from '../lib/api';
+import { usePageMeta } from '../lib/seo';
 import type { ResourceCategory, SubmissionDraft } from '../types';
 
 type ResourceFilter = 'All' | 'Saved' | ResourceCategory;
@@ -40,6 +41,12 @@ const CATEGORY_ICONS: Record<ResourceCategory, LucideIcon> = {
 };
 
 export function ResourcesPage() {
+  usePageMeta({
+    title: 'Resources & launch guide — MapleStack',
+    description:
+      'Guides, tools and communities for building a MapleStory world, plus a five-step launch path. Every link points to source code or public docs.',
+    path: '/resources',
+  });
   const {
     user,
     saved,
@@ -181,6 +188,9 @@ export function ResourcesPage() {
               src="/images/hero-library.jpg"
               width={1248}
               height={832}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
               alt="Pixel art tree-stump workshop with bookshelves, rolled maps, potions and a small computer"
             />
           </div>

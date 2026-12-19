@@ -33,16 +33,38 @@ export class ApiError extends Error {
   }
 }
 
+export interface ApiRequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 15000;
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'aborted';
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  options: ApiRequestOptions = {},
+): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
+
+  const timeoutSignal = AbortSignal.timeout(
+    options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  );
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
 
   let response: Response;
   try {
@@ -50,8 +72,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init,
       headers,
       credentials: 'same-origin',
+      signal,
     });
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) {
+      throw new ApiError('Request cancelled.', 0, 'aborted');
+    }
+    const name =
+      error instanceof DOMException || error instanceof Error
+        ? error.name
+        : '';
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new ApiError(
+        'The server took too long to respond. Try again.',
+        0,
+        'timeout',
+      );
+    }
     throw new ApiError(
       'Could not reach the server. Check your connection and try again.',
       0,
@@ -94,8 +131,8 @@ function encodeId(id: string): string {
 }
 
 export const api = {
-  getToplist(): Promise<ToplistResponse> {
-    return request<ToplistResponse>('/api/toplist');
+  getToplist(options: ApiRequestOptions = {}): Promise<ToplistResponse> {
+    return request<ToplistResponse>('/api/toplist', {}, options);
   },
 
   trackToplistView(): Promise<{ ok: true }> {
@@ -157,8 +194,8 @@ export const api = {
     });
   },
 
-  getAccountState(): Promise<AccountState> {
-    return request<AccountState>('/api/account/state');
+  getAccountState(options: ApiRequestOptions = {}): Promise<AccountState> {
+    return request<AccountState>('/api/account/state', {}, options);
   },
 
   mergeAccount(payload: {
@@ -226,10 +263,13 @@ export const api = {
 
   getAdminSubmissions(
     status?: SubmissionStatus,
+    options: ApiRequestOptions = {},
   ): Promise<{ submissions: ModerationSubmission[] }> {
     const query = status ? `?status=${encodeId(status)}` : '';
     return request<{ submissions: ModerationSubmission[] }>(
       `/api/admin/submissions${query}`,
+      {},
+      options,
     );
   },
 
@@ -243,8 +283,14 @@ export const api = {
     );
   },
 
-  getAdminServers(): Promise<{ servers: AccountServer[] }> {
-    return request<{ servers: AccountServer[] }>('/api/admin/servers');
+  getAdminServers(
+    options: ApiRequestOptions = {},
+  ): Promise<{ servers: AccountServer[] }> {
+    return request<{ servers: AccountServer[] }>(
+      '/api/admin/servers',
+      {},
+      options,
+    );
   },
 
   setServerVisibility(id: string, hidden: boolean): Promise<AccountServer> {
@@ -274,9 +320,15 @@ export const api = {
     });
   },
 
-  getAnalytics(id: string, days: 7 | 30 | 90): Promise<AnalyticsResponse> {
+  getAnalytics(
+    id: string,
+    days: 7 | 30 | 90,
+    options: ApiRequestOptions = {},
+  ): Promise<AnalyticsResponse> {
     return request<AnalyticsResponse>(
       `/api/account/servers/${encodeId(id)}/analytics?days=${days}`,
+      {},
+      options,
     );
   },
 

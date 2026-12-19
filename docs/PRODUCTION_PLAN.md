@@ -233,12 +233,12 @@ Delete:
 - [x] Add a SQLite email outbox with retry for confirmation and reset emails so restart does not lose fire-and-forget sends. On failure keep retrying with backoff and log without exposing tokens. Add tests with a failing mailer.
 
 ### Task 11: Frontend resilience, accessibility and discovery
-- [ ] Add lazy-loaded route pages with `Suspense` fallback and a root error boundary with reload/recover actions.
-- [ ] Add `AbortSignal.timeout` to API requests and abort on unmount for page loads and GitHub sync. Sanitize GitHub `homepage` values and cached stats with `toHttpUrl` before rendering links. Store per-repo sync time or keep old sync time when the sync is partial.
-- [ ] Make modal background content inert (`inert` on the app root while open) and add `overscroll-behavior: contain`.
-- [ ] Add a skip link to `<main id="main">`; fix footer headings; replace `role="button"` project cards with real links/buttons and deep-link project modal through `?project=<repo>`; focus the first invalid auth field; add screen-reader labels to top-list rows or use a semantic table; increase small touch targets on coarse pointers.
-- [ ] Add route-specific titles and descriptions, Open Graph/Twitter tags, canonical URLs using `APP_BASE_URL` where possible, `robots.txt` (keep `/account*` out of search), `sitemap.xml`, and a real not-found page instead of redirecting unknown paths to `/`.
-- [ ] Add `public/og-image.png` and verify all image `width`/`height`, `loading`, `fetchpriority` and font settings.
+- [x] Add lazy-loaded route pages with `Suspense` fallback and a root error boundary with reload/recover actions.
+- [x] Add `AbortSignal.timeout` to API requests and abort on unmount for page loads and GitHub sync. Sanitize GitHub `homepage` values and cached stats with `toHttpUrl` before rendering links. Store per-repo sync time or keep old sync time when the sync is partial.
+- [x] Make modal background content inert (`inert` on the app root while open) and add `overscroll-behavior: contain`.
+- [x] Add a skip link to `<main id="main">`; fix footer headings; replace `role="button"` project cards with real links/buttons and deep-link project modal through `?project=<repo>`; focus the first invalid auth field; add screen-reader labels to top-list rows or use a semantic table; increase small touch targets on coarse pointers.
+- [x] Add route-specific titles and descriptions, Open Graph/Twitter tags, canonical URLs using `APP_BASE_URL` where possible, `robots.txt` (keep `/account*` out of search), `sitemap.xml`, and a real not-found page instead of redirecting unknown paths to `/`.
+- [x] Add `public/og-image.png` and verify all image `width`/`height`, `loading`, `fetchpriority` and font settings.
 
 ### Task 12: Legal and trust pages
 - [ ] Add `/privacy` and `/terms` routes using `LegalPage.tsx` and `src/data/legal.ts`. The privacy policy covers email addresses, session/voter cookies, saved items, progress, submissions and account deletion.

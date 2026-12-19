@@ -118,6 +118,110 @@ p {
   outline-offset: 3px;
 }
 
+.skip-link {
+  position: absolute;
+  top: -80px;
+  left: 12px;
+  z-index: 200;
+  padding: 10px 16px;
+  border: 2px solid var(--brown);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--brown);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 3px 0 var(--brown-edge);
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.route-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 280px;
+  padding: 40px 20px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.route-fallback-full {
+  min-height: 100vh;
+}
+
+.error-fallback {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.error-fallback-card {
+  width: 100%;
+  max-width: 520px;
+  padding: 28px 26px;
+  border: 2px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: 0 5px 0 rgba(93, 59, 30, 0.14);
+}
+
+.error-fallback-card h1,
+.not-found-card h1 {
+  margin: 10px 0 10px;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.error-fallback-card p {
+  margin: 0 0 20px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-soft);
+}
+
+.error-fallback-actions,
+.not-found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.section.not-found-section {
+  padding: 72px 0 86px;
+}
+
+.not-found-card {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 34px 28px;
+  border: 2px solid var(--line-strong);
+  border-radius: 24px;
+  background: var(--panel);
+  box-shadow: 0 5px 0 rgba(93, 59, 30, 0.14);
+  text-align: center;
+}
+
+.not-found-card .eyebrow {
+  margin-top: 12px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -867,7 +971,7 @@ p {
   color: #e6d5bd;
 }
 
-.footer-col h4 {
+.footer-col h2 {
   margin: 4px 0 12px;
   font-family: var(--font-pixel);
   font-size: 13px;

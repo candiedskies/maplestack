@@ -8,14 +8,14 @@ MapleStory and its assets belong to Nexon. MapleStack is not affiliated with or 
 
 | Route | Page | What it does |
 | --- | --- | --- |
-| `/` | Projects | Browse 32 open MapleStory projects. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals; suggest a project when signed in; and optionally refresh GitHub stats in the browser. |
+| `/` | Projects | Browse 32 open MapleStory projects. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals (deep-linkable with `?project=<repo>`); suggest a project when signed in; and optionally refresh GitHub stats in the browser. |
 | `/resources` | Resources | Browse 16 curated resources in 6 categories, bookmark resources, use the Saved filter, suggest a resource when signed in, and track a 5-step launch path synced to the account or saved in this browser for guests. |
 | `/toplist` | Top list | View ranked servers from the API. Search, filter by era, sort, vote once per server every 24 hours, and follow visit links. |
 | `/account` | Account | Register or sign in; see My Stack saved projects, resources and launch progress; see your project and resource suggestions with status, staff note and date; add a server listing; edit owned listings; see hidden status; view 7/30/90-day analytics; remove custom listings; and use Settings to change your password, sign out or delete your account. Staff accounts also see Moderation to approve or reject suggestions and hide, restore or delete listings. |
 | `/account/confirm` | Email confirmation | Consumes a one-time confirmation link and signs the account in. |
 | `/account/reset` | Password reset | Sets a new password from a one-time reset link and signs the account in. |
 | `/owners`, `/owners/confirm`, `/owners/reset` | Redirects | Redirect to the matching `/account*` path and keep the query string, including `?token=...`. |
-| `*` | Redirect | Sends unknown routes to `/`. |
+| `*` | Not found | Shows a real not-found page with links back to Projects, Resources and Top list. |
 
 ## Stack
 
@@ -107,7 +107,7 @@ Production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY
    - `DATABASE_PATH` on a persistent disk
    - `TRUST_PROXY=1` when an HTTPS reverse proxy sits in front
    - `APP_ORIGINS` when a proxy rewrites the `Host` header
-4. Start from the repository root with `npm start`. The server serves `dist/` for non-API routes. Hashed files under `/assets/*` get `Cache-Control: public, max-age=31536000, immutable`. `index.html`, root static files and SPA fallbacks get `Cache-Control: no-cache`. Missing `/assets/*` paths and missing file-like paths (for example `/robots.txt` or `/missing.png`) return `404`; only extensionless app routes fall back to `dist/index.html`.
+4. Start from the repository root with `npm start`. The server serves `dist/` for non-API routes. Hashed files under `/assets/*` get `Cache-Control: public, max-age=31536000, immutable`. `index.html`, root static files and SPA fallbacks get `Cache-Control: no-cache`. The server replaces the `__APP_BASE_URL__` placeholder in `index.html`, `/robots.txt` and `/sitemap.xml` with `APP_BASE_URL`, so canonical, Open Graph and sitemap links use the public origin. Missing `/assets/*` paths and missing file-like paths (for example `/missing.png`) return `404`; only extensionless app routes fall back to `dist/index.html`.
 5. Check `GET /api/health`. It runs a cheap SQLite query and returns `{"ok":true}` with `200`, or `{"ok":false}` with `503` when the database query fails. The reply does not include file paths.
 6. Run one app process behind the reverse proxy. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for an nginx example (`deploy/nginx.conf.example`) and a systemd unit (`deploy/maplestack.service`). The nginx example enables gzip for proxied responses; brotli needs the `ngx_brotli` module.
 7. Run `npm run backup` on a schedule, copy backups off-site, and run `npm run backup:check` as a restore drill. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#backups) for schedule, retention and restore steps.
@@ -148,16 +148,19 @@ Important production notes:
 │   ├── App.tsx           # Routes
 │   ├── main.tsx          # React entry and font imports
 │   ├── context/          # AccountContext with shared state and guest merge
-│   ├── pages/            # ProjectsPage, ResourcesPage, TopListPage, AccountPage
-│   ├── components/       # Layout, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmissionModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack, account/AccountSubmissions, account/AccountModeration, account/AccountSettings
+│   ├── pages/            # Lazy-loaded ProjectsPage, ResourcesPage, TopListPage, AccountPage, NotFoundPage
+│   ├── components/       # Layout, RouteFallback, ErrorBoundary, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmissionModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack, account/AccountSubmissions, account/AccountModeration, account/AccountSettings
 │   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds
-│   ├── lib/              # API client, formatting, storage, theme, submission normalization and display
+│   ├── lib/              # API client, formatting, storage, theme, SEO meta, submission normalization and display
 │   ├── styles/           # Layered CSS (see below)
 │   ├── styles.css        # CSS import order
 │   └── types.ts          # Shared TypeScript types
 ├── public/
 │   ├── theme.js          # Pre-paint theme boot script
 │   ├── favicon.svg
+│   ├── robots.txt        # Crawler rules (keeps /account* out of search)
+│   ├── sitemap.xml       # Public routes with the APP_BASE_URL placeholder
+│   ├── og-image.png      # 1200x630 Open Graph share image
 │   └── images/           # Hero illustrations
 ├── docs/
 │   ├── API.md            # API reference
@@ -207,7 +210,8 @@ Last verified on 2026-12-19:
 - `npm run typecheck` passed.
 - `npm run build` passed.
 - `npm test` passed (20 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, project and resource submissions, staff suggestion review, `ADMIN_EMAILS` parsing, account saved items, launch progress, guest merge, account settings/deletion, health failure, strict config and origin checks, static caching and 404s, structured logs and email outbox retries/restart.
-- Task 10 server hardening passed under `npm start` with a temporary database: invalid production config exited 1 with a clear message; `/api/health` returned `200 {"ok":true}` with `Cache-Control: no-store` and `X-Request-Id`; a hashed `/assets/*.js` file returned `200` with `Cache-Control: public, max-age=31536000, immutable`; missing `/assets/missing.js` and `/robots.txt` returned `404` with `no-store`; `/toplist` returned `200` with `no-cache`; and the server log showed JSON request lines. The server stopped cleanly on `SIGTERM`.
+- Task 10 server hardening passed under `npm start` with a temporary database: invalid production config exited 1 with a clear message; `/api/health` returned `200 {"ok":true}` with `Cache-Control: no-store` and `X-Request-Id`; a hashed `/assets/*.js` file returned `200` with `Cache-Control: public, max-age=31536000, immutable`; missing `/assets/missing.js` returned `404` with `no-store`; `/toplist` returned `200` with `no-cache`; and the server log showed JSON request lines. The server stopped cleanly on `SIGTERM`.
+- Task 11 frontend resilience, accessibility and discovery passed `npm run typecheck`, `npm run build` and `npm test` (20 tests). The production build emits separate lazy chunks for the five route pages. A temporary-database `npm start` smoke check passed for `APP_BASE_URL` replacement in `/` (`app-base-url`, canonical and Open Graph tags), `/robots.txt` (200, `no-cache`, `Sitemap` with the public origin, `Disallow: /account`), `/sitemap.xml` (200, `no-cache`, public origin in `<loc>`), `/og-image.png` (200, `image/png`, 9563 bytes), `/account/confirm?token=...` (200, `no-cache`) and an unknown path (200 SPA shell for the client not-found page). Browser checks for lazy loading, the project deep link, not-found page, skip link, modal inert state, semantic top-list table and coarse-pointer touch targets were not run: the cloud browser tab showed a sign-in gate for the dev preview host. Treat those UI paths as unverified until a browser pass runs.
 - Task 7 browser checks passed with a temporary database and `APP_ORIGINS` set to the preview origin: the signed-in project and resource suggestion modals showed validation errors, normalized and submitted both kinds, and showed notices; guests saw sign-in links instead of buttons; Account Submissions showed both pending suggestions with their dates, status and “Approved entries are added in the next site update.” copy; staff Moderation approved a project and rejected a resource with notes, filters showed the reviewed records, and custom listings could be hidden, restored and deleted while seed listings had no delete control; the owner then saw the approved/rejected statuses and staff notes, and non-staff accounts did not see Moderation. The new Account sections had no horizontal overflow at 390 px and 320 px. The temporary database and API were removed after the checks.
 - Task 8 browser checks passed on the dev preview with a temporary database and `APP_ORIGINS`: the Settings section showed the change-password form, sign out and the delete-account confirmation in light and dark themes; empty, mismatch, weak-password and wrong-current-password errors showed inline with focus on the first invalid field; a successful password change showed a toast, cleared the fields and kept the session; the delete form rejected missing or lowercase confirmation text and a wrong password with inline errors; sign out returned to the sign-in form; and a confirmed deletion returned to the sign-in form with a notice, cleared the session cookie and removed the account data. No horizontal overflow at 1440 px or 390 px. The temporary database and API were removed, and the normal dev API was restored.
 - Task 9 operations scripts passed on a temporary database: `npm run backup` wrote a copy (`VACUUM INTO`, mode `600`) while a second connection held an open write transaction, and the uncommitted row was absent from the backup; `npm run backup:check` restored the file to a temporary path with `integrity_check: ok`, 0 foreign-key violations and matching counts for all 12 core tables (including `email_outbox`); existing targets, missing files and a non-database file returned errors with exit 1. A backup/restore drill on a real production host and off-site copy was not run.

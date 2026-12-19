@@ -30,6 +30,10 @@ export function Modal({
     previousFocus.current = document.activeElement;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // The portal sits outside #root, so the app behind the dialog can be inert.
+    const appRoot = document.getElementById('root');
+    const previousInert = appRoot?.inert ?? false;
+    if (appRoot) appRoot.inert = true;
     const focusTimer = window.setTimeout(
       () => panelRef.current?.focus({ preventScroll: true }),
       30,
@@ -74,6 +78,7 @@ export function Modal({
       document.removeEventListener('keydown', handleKeyDown);
       window.clearTimeout(focusTimer);
       document.body.style.overflow = previousOverflow;
+      if (appRoot) appRoot.inert = previousInert;
       if (previousFocus.current instanceof HTMLElement) {
         previousFocus.current.focus();
       }

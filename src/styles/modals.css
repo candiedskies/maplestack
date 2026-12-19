@@ -9,6 +9,7 @@
   justify-content: center;
   padding: clamp(14px, 4vh, 40px) clamp(12px, 3vw, 28px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(46, 29, 13, 0.56);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);

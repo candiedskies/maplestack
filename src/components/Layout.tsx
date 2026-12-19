@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { User } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { REPO_SNAPSHOT_AT } from '../data/projects';
 import { formatDate } from '../lib/format';
 import { LogoMark } from './Logo';
+import { RouteFallback } from './RouteFallback';
 import { ThemeToggle } from './ThemeToggle';
 
 const NAV_ITEMS = [
@@ -72,16 +73,16 @@ function Footer() {
             </p>
           </div>
 
-          <div className="footer-col">
-            <h4>Explore</h4>
+          <nav className="footer-col" aria-label="Explore MapleStack">
+            <h2>Explore</h2>
             <Link to="/">Projects</Link>
             <Link to="/resources">Resources</Link>
             <Link to="/toplist">Top list</Link>
             <Link to="/account">Account</Link>
-          </div>
+          </nav>
 
           <div className="footer-col">
-            <h4>Good to know</h4>
+            <h2>Good to know</h2>
             <span>GitHub snapshot · {formatDate(REPO_SNAPSHOT_AT)}</span>
             <span>Votes are stored on the server</span>
             <span>No ads. No third-party tracking.</span>
@@ -111,9 +112,14 @@ export function Layout() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main">
+        Skip to main content
+      </a>
       <Header />
-      <main>
-        <Outlet />
+      <main id="main" tabIndex={-1}>
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
       <Footer />
     </div>
