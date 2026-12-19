@@ -4,6 +4,8 @@ MapleStack is a fan-made index of open MapleStory projects, developer resources 
 
 MapleStory and its assets belong to Nexon. MapleStack is not affiliated with or endorsed by Nexon.
 
+MapleStack source code is released under the [MIT License](LICENSE). See [License and legal](#license-and-legal) for the fan-project disclaimer, privacy policy, terms and contact address.
+
 ## Features
 
 | Route | Page | What it does |
@@ -14,6 +16,8 @@ MapleStory and its assets belong to Nexon. MapleStack is not affiliated with or 
 | `/account` | Account | Register or sign in; see My Stack saved projects, resources and launch progress; see your project and resource suggestions with status, staff note and date; add a server listing; edit owned listings; see hidden status; view 7/30/90-day analytics; remove custom listings; and use Settings to change your password, sign out or delete your account. Staff accounts also see Moderation to approve or reject suggestions and hide, restore or delete listings. |
 | `/account/confirm` | Email confirmation | Consumes a one-time confirmation link and signs the account in. |
 | `/account/reset` | Password reset | Sets a new password from a one-time reset link and signs the account in. |
+| `/privacy` | Privacy policy | Explains account email data, session and voter cookies, saved items, launch progress, suggestions, public listings, logs and account deletion. |
+| `/terms` | Terms of use | Rules for accounts, server listings, suggestions, votes and views, moderation and copyright or abuse reports. |
 | `/owners`, `/owners/confirm`, `/owners/reset` | Redirects | Redirect to the matching `/account*` path and keep the query string, including `?token=...`. |
 | `*` | Not found | Shows a real not-found page with links back to Projects, Resources and Top list. |
 
@@ -119,6 +123,7 @@ Important production notes:
 - Logs are JSON lines. Each request logs method, path (without query string), status, duration and a request id, also sent as the `X-Request-Id` response header. Server errors log a stack trace. Tokens, passwords, request bodies and email bodies are not logged.
 - Confirmation and reset emails wait in the `email_outbox` table until sent or until the link expires. Failed sends retry with backoff (30 seconds, doubling to a 15-minute cap). A restart resumes pending rows. Pending rows hold a one-time link token, so backups contain them until they are sent or expire.
 - Backups contain email addresses, password hashes and account data. Keep them out of the repository (the `/backups` folder is gitignored), restrict access and copy them off-site.
+- Before launch, replace the placeholder contact address `contact@maplestack.example` in `src/data/legal.ts` with a monitored mailbox. It is linked in the footer, Account page, Privacy policy and Terms of use.
 - Production cookies are named `__Host-maplestack_session` and `__Host-maplestack_voter` and are `HttpOnly`, `SameSite=Lax` and `Secure`. The site must run over HTTPS.
 - Security headers include a Content Security Policy. `connect-src` allows same-origin requests and `https://api.github.com` so the Projects page GitHub sync works in production. See [Known issues](docs/HANDOFF.md#known-issues-and-next-steps) for remaining open items.
 - `npm start` does not load `.env`. Set variables in the host environment.
@@ -148,9 +153,9 @@ Important production notes:
 │   ├── App.tsx           # Routes
 │   ├── main.tsx          # React entry and font imports
 │   ├── context/          # AccountContext with shared state and guest merge
-│   ├── pages/            # Lazy-loaded ProjectsPage, ResourcesPage, TopListPage, AccountPage, NotFoundPage
+│   ├── pages/            # Lazy-loaded ProjectsPage, ResourcesPage, TopListPage, AccountPage, LegalPage, NotFoundPage
 │   ├── components/       # Layout, RouteFallback, ErrorBoundary, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmissionModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack, account/AccountSubmissions, account/AccountModeration, account/AccountSettings
-│   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds
+│   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds, legal documents and contact email
 │   ├── lib/              # API client, formatting, storage, theme, SEO meta, submission normalization and display
 │   ├── styles/           # Layered CSS (see below)
 │   ├── styles.css        # CSS import order
@@ -167,6 +172,7 @@ Important production notes:
 │   └── HANDOFF.md        # Verified state, export steps, known issues
 ├── data/                 # Local SQLite DB and dev secret (gitignored)
 ├── dist/                 # Build output (gitignored)
+├── LICENSE               # MIT license for the MapleStack source code
 ├── package.json
 ├── package-lock.json
 ├── vite.config.ts
@@ -189,7 +195,7 @@ Important production notes:
 `src/styles.css` imports styles in this order:
 
 1. `base.css` — design tokens, reset, shared controls, header, footer, animations, `.page` entrance.
-2. `projects.css`, `modals.css`, `resources.css`, `toplist.css`, `owners.css` — page and component styles.
+2. `projects.css`, `modals.css`, `resources.css`, `toplist.css`, `owners.css`, `legal.css` — page and component styles.
 3. `responsive.css` — media queries for every page, including owner breakpoints at 1040/720/520 px.
 4. `dark.css` — dark-theme overrides.
 
@@ -211,6 +217,7 @@ Last verified on 2026-12-19:
 - `npm run build` passed.
 - `npm test` passed (20 tests, 0 failures), including owner edit, staff moderation, hidden listing filtering, project and resource submissions, staff suggestion review, `ADMIN_EMAILS` parsing, account saved items, launch progress, guest merge, account settings/deletion, health failure, strict config and origin checks, static caching and 404s, structured logs and email outbox retries/restart.
 - Task 10 server hardening passed under `npm start` with a temporary database: invalid production config exited 1 with a clear message; `/api/health` returned `200 {"ok":true}` with `Cache-Control: no-store` and `X-Request-Id`; a hashed `/assets/*.js` file returned `200` with `Cache-Control: public, max-age=31536000, immutable`; missing `/assets/missing.js` returned `404` with `no-store`; `/toplist` returned `200` with `no-cache`; and the server log showed JSON request lines. The server stopped cleanly on `SIGTERM`.
+- Task 12 legal and trust pages passed `npm run typecheck`, `npm run build` and `npm test` (20 tests). A temporary-database production `npm start` smoke check returned `200` `text/html` with `no-cache`, the SPA shell and the CSP header for `/privacy` and `/terms`. Dev-preview browser checks with a temporary database passed for `/privacy` and `/terms`: titles, canonical URLs and `index, follow` robots; 8 privacy sections and 10 terms sections with matching table-of-contents links; the table-of-contents anchor moved to `#saved-items`; the Privacy-to-Terms link worked; the footer linked to both legal pages and `mailto:contact@maplestack.example`; `/account` showed the legal note with Terms, Privacy and Report abuse links; no horizontal overflow at 1440 px or 390 px; dark-theme surfaces; and coarse-pointer legal, footer and Account note links measured at least 44 px. Screenshots of Privacy at 1440 px, Terms in dark theme at 390 px and Account at 390 px were reviewed. The contact email fit on one line at 390 px after its font size was set to 14.5 px. The temporary dev servers and database were removed afterward.
 - Task 11 frontend resilience, accessibility and discovery passed `npm run typecheck`, `npm run build` and `npm test` (20 tests). The production build emits separate lazy chunks for the five route pages. A temporary-database `npm start` smoke check passed for `APP_BASE_URL` replacement in `/` (`app-base-url`, canonical and Open Graph tags), `/robots.txt` (200, `no-cache`, `Sitemap` with the public origin, `Disallow: /account`), `/sitemap.xml` (200, `no-cache`, public origin in `<loc>`), `/og-image.png` (200, `image/png`, 9563 bytes), `/account/confirm?token=...` (200, `no-cache`) and an unknown path (200 SPA shell for the client not-found page). Dev-preview browser checks with a temporary database passed for lazy route loading and the initial `Suspense` fallback (`Loading page…`), card and direct `?project=<repo>` modal links, modal `#root` inert state and `overscroll-behavior: contain` with `Escape` focus restore, the not-found page with `noindex`, the skip link focusing `main#main` after `Enter`, ARIA `table`/`row`/`columnheader`/`cell` roles on the top list at 1440 px and 390 px (headers visually hidden at 1x1 on mobile), and 44 px coarse-pointer touch targets at 390 px with no horizontal overflow. The browser check found the labeled bookmark button in the project modal at 39 px on touch; a coarse-pointer `min-height: 44px` rule raised it to 44 px and the re-check passed. The temporary database and dev servers were removed afterward.
 - Task 7 browser checks passed with a temporary database and `APP_ORIGINS` set to the preview origin: the signed-in project and resource suggestion modals showed validation errors, normalized and submitted both kinds, and showed notices; guests saw sign-in links instead of buttons; Account Submissions showed both pending suggestions with their dates, status and “Approved entries are added in the next site update.” copy; staff Moderation approved a project and rejected a resource with notes, filters showed the reviewed records, and custom listings could be hidden, restored and deleted while seed listings had no delete control; the owner then saw the approved/rejected statuses and staff notes, and non-staff accounts did not see Moderation. The new Account sections had no horizontal overflow at 390 px and 320 px. The temporary database and API were removed after the checks.
 - Task 8 browser checks passed on the dev preview with a temporary database and `APP_ORIGINS`: the Settings section showed the change-password form, sign out and the delete-account confirmation in light and dark themes; empty, mismatch, weak-password and wrong-current-password errors showed inline with focus on the first invalid field; a successful password change showed a toast, cleared the fields and kept the session; the delete form rejected missing or lowercase confirmation text and a wrong password with inline errors; sign out returned to the sign-in form; and a confirmed deletion returned to the sign-in form with a notice, cleared the session cookie and removed the account data. No horizontal overflow at 1440 px or 390 px. The temporary database and API were removed, and the normal dev API was restored.
@@ -220,6 +227,18 @@ Last verified on 2026-12-19:
 - Production CSP smoke check passed under `npm start`: the response header allows `https://api.github.com`, and the production bundle synced all 32 GitHub repos with 200 responses and no console errors. The preview ticket proxy replaces the CSP header with `frame-ancestors *` for iframe previews, so the header itself was checked directly from the Node server. The production API test also asserts the GitHub API source in `connect-src`.
 
 There are no frontend unit tests, end-to-end tests, lint script or format script.
+
+## License and legal
+
+MapleStack source code is licensed under the [MIT License](LICENSE). Copyright (c) 2026 MapleStack contributors.
+
+MapleStory and its assets belong to Nexon. MapleStack is a fan-made index and is not affiliated with or endorsed by Nexon. It links to public source code and docs and hosts no game files, clients, WZ archives or extracted assets.
+
+- **Privacy policy (`/privacy`)** covers account email addresses and password hashes, session and voter cookies, saved items, launch progress, suggestions, public server listings and analytics, request logs, rate-limit fingerprints, and account deletion and backups.
+- **Terms of use (`/terms`)** covers acceptable use for accounts, server listings, project and resource suggestions, votes and views, moderation, content permission, disclaimers, and copyright or abuse reports.
+- **Contact and abuse reports:** `contact@maplestack.example`, defined as `CONTACT_EMAIL` in `src/data/legal.ts` and linked in the footer, Account page and legal pages. **Replace this placeholder with a monitored mailbox before launch.**
+
+The legal pages render from `src/data/legal.ts` through `src/pages/LegalPage.tsx`. Route-specific metadata uses `usePageMeta`.
 
 ## Documentation
 

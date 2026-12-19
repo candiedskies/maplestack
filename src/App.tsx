@@ -29,6 +29,11 @@ const NotFoundPage = lazy(() =>
     default: module.NotFoundPage,
   })),
 );
+const LegalPage = lazy(() =>
+  import('./pages/LegalPage').then((module) => ({
+    default: module.LegalPage,
+  })),
+);
 
 function OwnersRedirect() {
   const location = useLocation();
@@ -51,6 +56,8 @@ export default function App() {
               <Route path="/" element={<ProjectsPage />} />
               <Route path="/resources" element={<ResourcesPage />} />
               <Route path="/toplist" element={<TopListPage />} />
+              <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+              <Route path="/terms" element={<LegalPage kind="terms" />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/account/confirm" element={<AccountPage />} />
               <Route path="/account/reset" element={<AccountPage />} />

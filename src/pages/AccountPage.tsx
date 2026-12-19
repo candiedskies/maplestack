@@ -6,7 +6,7 @@ import {
   type FormEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -30,6 +30,7 @@ import { AccountSettings } from '../components/account/AccountSettings';
 import { AccountStack } from '../components/account/AccountStack';
 import { AccountSubmissions } from '../components/account/AccountSubmissions';
 import { useAccount } from '../context/AccountContext';
+import { CONTACT_EMAIL } from '../data/legal';
 import { api, ApiError, isAbortError } from '../lib/api';
 import { formatCompact, formatDate, formatNumber } from '../lib/format';
 import { usePageMeta } from '../lib/seo';
@@ -1443,6 +1444,15 @@ export function AccountPage() {
               ) : null}
             </div>
           )}
+
+          <p className="account-legal-note">
+            <span>
+              By using MapleStack you agree to the{' '}
+              <Link to="/terms">Terms of use</Link> and{' '}
+              <Link to="/privacy">Privacy policy</Link>.
+            </span>
+            <a href={`mailto:${CONTACT_EMAIL}`}>Report abuse</a>
+          </p>
         </div>
       </section>
 

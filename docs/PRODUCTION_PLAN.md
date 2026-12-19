@@ -241,9 +241,9 @@ Delete:
 - [x] Add `public/og-image.png` and verify all image `width`/`height`, `loading`, `fetchpriority` and font settings.
 
 ### Task 12: Legal and trust pages
-- [ ] Add `/privacy` and `/terms` routes using `LegalPage.tsx` and `src/data/legal.ts`. The privacy policy covers email addresses, session/voter cookies, saved items, progress, submissions and account deletion.
-- [ ] Add terms/acceptable-use rules for server listings, submissions and account moderation; publish an abuse or contact address and link it in the footer and Account area. Link both legal pages from the footer.
-- [ ] Add a repository LICENSE and update README footer/legal copy.
+- [x] Add `/privacy` and `/terms` routes using `LegalPage.tsx` and `src/data/legal.ts`. The privacy policy covers email addresses, session/voter cookies, saved items, progress, submissions and account deletion.
+- [x] Add terms/acceptable-use rules for server listings, submissions and account moderation; publish an abuse or contact address and link it in the footer and Account area. Link both legal pages from the footer.
+- [x] Add a repository LICENSE and update README footer/legal copy.
 
 ### Task 13: Automated checks and documentation
 - [ ] Add ESLint and Prettier dev dependencies, configs, and `lint` / `format:check` scripts; run them in CI.

@@ -869,3 +869,22 @@
 [data-theme='dark'] .settings-danger .moderation-head h3 {
   color: #ffb7a1;
 }
+
+/* Legal pages */
+
+[data-theme='dark'] .legal-toc,
+[data-theme='dark'] .legal-article {
+  border-color: var(--line-strong);
+  background: var(--panel);
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.4);
+}
+
+[data-theme='dark'] .legal-contact {
+  border-color: var(--line-strong);
+  background: var(--panel-soft);
+}
+
+[data-theme='dark'] .legal-contact a:hover,
+[data-theme='dark'] .account-legal-note a:hover {
+  color: var(--text);
+}

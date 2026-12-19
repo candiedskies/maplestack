@@ -149,6 +149,14 @@
     gap: 26px;
   }
 
+  .legal-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .legal-toc {
+    position: static;
+  }
+
   .resources-art {
     justify-self: start;
     max-width: 520px;
@@ -649,8 +657,16 @@
   .path-link,
   .auth-tab,
   .range-btn,
+  .legal-toc a,
+  .account-legal-note a,
   .bookmark-btn-labeled {
     min-height: 44px;
+  }
+
+  .legal-toc a,
+  .account-legal-note a {
+    display: flex;
+    align-items: center;
   }
 
   .theme-toggle,

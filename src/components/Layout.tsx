@@ -2,6 +2,7 @@ import { Suspense, useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { User } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
+import { CONTACT_EMAIL } from '../data/legal';
 import { REPO_SNAPSHOT_AT } from '../data/projects';
 import { formatDate } from '../lib/format';
 import { LogoMark } from './Logo';
@@ -86,6 +87,9 @@ function Footer() {
             <span>GitHub snapshot · {formatDate(REPO_SNAPSHOT_AT)}</span>
             <span>Votes are stored on the server</span>
             <span>No ads. No third-party tracking.</span>
+            <Link to="/privacy">Privacy policy</Link>
+            <Link to="/terms">Terms of use</Link>
+            <a href={`mailto:${CONTACT_EMAIL}`}>Contact and abuse reports</a>
           </div>
         </div>
 
