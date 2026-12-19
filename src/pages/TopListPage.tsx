@@ -638,7 +638,7 @@ export function TopListPage() {
                       </div>
                     </div>
 
-                    <div className="server-facts">
+                    <div className="server-facts" role="presentation">
                       <div
                         className="fact fact-version"
                         data-label="Version"

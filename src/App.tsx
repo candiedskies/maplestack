@@ -1,9 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AccountProvider } from './context/AccountContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
-import { RouteFallback } from './components/RouteFallback';
 
 const AccountPage = lazy(() =>
   import('./pages/AccountPage').then((module) => ({
@@ -47,21 +46,19 @@ export default function App() {
     <BrowserRouter>
       <ErrorBoundary>
         <AccountProvider>
-          <Suspense fallback={<RouteFallback fullPage />}>
-            <Routes>
-              <Route element={<Layout />}>
-                <Route path="/" element={<ProjectsPage />} />
-                <Route path="/resources" element={<ResourcesPage />} />
-                <Route path="/toplist" element={<TopListPage />} />
-                <Route path="/account" element={<AccountPage />} />
-                <Route path="/account/confirm" element={<AccountPage />} />
-                <Route path="/account/reset" element={<AccountPage />} />
-                <Route path="/owners" element={<OwnersRedirect />} />
-                <Route path="/owners/*" element={<OwnersRedirect />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Route>
-            </Routes>
-          </Suspense>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/" element={<ProjectsPage />} />
+              <Route path="/resources" element={<ResourcesPage />} />
+              <Route path="/toplist" element={<TopListPage />} />
+              <Route path="/account" element={<AccountPage />} />
+              <Route path="/account/confirm" element={<AccountPage />} />
+              <Route path="/account/reset" element={<AccountPage />} />
+              <Route path="/owners" element={<OwnersRedirect />} />
+              <Route path="/owners/*" element={<OwnersRedirect />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Routes>
         </AccountProvider>
       </ErrorBoundary>
     </BrowserRouter>

@@ -67,6 +67,7 @@ async function request<T>(
     : timeoutSignal;
 
   let response: Response;
+  let text: string;
   try {
     response = await fetch(path, {
       ...init,
@@ -74,6 +75,7 @@ async function request<T>(
       credentials: 'same-origin',
       signal,
     });
+    text = await response.text();
   } catch (error) {
     if (options.signal?.aborted) {
       throw new ApiError('Request cancelled.', 0, 'aborted');
@@ -95,7 +97,6 @@ async function request<T>(
     );
   }
 
-  const text = await response.text();
   let data: unknown = null;
   if (text) {
     try {

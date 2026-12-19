@@ -157,10 +157,6 @@ main:focus {
   color: var(--text-soft);
 }
 
-.route-fallback-full {
-  min-height: 100vh;
-}
-
 .error-fallback {
   display: grid;
   place-items: center;

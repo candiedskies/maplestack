@@ -1831,8 +1831,8 @@ export function createApp(
       return c.text('Not found.', 404);
     });
 
-    // Root static files (favicon, robots.txt) and index.html use no-cache so
-    // browsers check for a new build. File-like paths must exist; only app
+    // Root static files (for example favicon.svg) and index.html use no-cache
+    // so browsers check for a new build. File-like paths must exist; only app
     // routes without a file extension fall back to index.html.
     app.get(
       '*',
