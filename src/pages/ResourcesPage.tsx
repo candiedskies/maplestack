@@ -38,8 +38,14 @@ const CATEGORY_ICONS: Record<ResourceCategory, LucideIcon> = {
 };
 
 export function ResourcesPage() {
-  const { user, saved, progress: doneSteps, setStep, clearStep } =
-    useAccount();
+  const {
+    user,
+    saved,
+    progress: doneSteps,
+    setStep,
+    clearStep,
+    loading: accountLoading,
+  } = useAccount();
   const [category, setCategory] = useState<ResourceFilter>('All');
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
@@ -49,7 +55,7 @@ export function ResourcesPage() {
     doneSteps.includes(step.id),
   ).length;
   const progress = Math.round((doneCount / LAUNCH_STEPS.length) * 100);
-  const busy = busyStep !== null || resetting;
+  const busy = accountLoading || busyStep !== null || resetting;
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -72,7 +78,7 @@ export function ResourcesPage() {
         : RESOURCES.filter((resource) => resource.category === category);
 
   async function toggleStep(id: string) {
-    if (busy) return;
+    if (busy || accountLoading) return;
     setBusyStep(id);
     setStepError(null);
     try {
@@ -93,7 +99,7 @@ export function ResourcesPage() {
   }
 
   async function resetSteps() {
-    if (busy || doneCount === 0) return;
+    if (busy || accountLoading || doneCount === 0) return;
     setResetting(true);
     setStepError(null);
     try {
@@ -161,9 +167,11 @@ export function ResourcesPage() {
               <h2 id="launch-path-title">From clone to community.</h2>
               <p className="path-intro">
                 Five steps to launch your world.{' '}
-                {user
-                  ? 'Progress is saved to your account.'
-                  : 'Progress is saved in this browser. Sign in to sync it.'}
+                {accountLoading
+                  ? 'Loading your saved progress…'
+                  : user
+                    ? 'Progress is saved to your account.'
+                    : 'Progress is saved in this browser. Sign in to sync it.'}
               </p>
 
               <div

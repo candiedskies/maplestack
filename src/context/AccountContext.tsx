@@ -26,6 +26,8 @@ const PROJECT_KEYS = new Set(PROJECTS.map((project) => project.repo));
 const RESOURCE_KEYS = new Set(RESOURCES.map((resource) => resource.id));
 const STEP_KEYS = new Set(LAUNCH_STEPS.map((step) => step.id));
 const EMPTY_SAVED: SavedItems = { projects: [], resources: [] };
+const ACCOUNT_LOADING_MESSAGE =
+  'Your account is still loading. Try again in a moment.';
 
 export interface AccountContextValue {
   user: AuthUser | null;
@@ -172,6 +174,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   const saveItem = useCallback(
     async (kind: SavedKind, id: string) => {
+      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
       if (user) {
         const state = await api.addSavedItem(kind, id);
         applyAccountState(state);
@@ -185,11 +188,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [user, applyAccountState],
+    [loading, user, applyAccountState],
   );
 
   const removeItem = useCallback(
     async (kind: SavedKind, id: string) => {
+      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
       if (user) {
         const state = await api.removeSavedItem(kind, id);
         applyAccountState(state);
@@ -203,11 +207,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [user, applyAccountState],
+    [loading, user, applyAccountState],
   );
 
   const setStep = useCallback(
     async (stepId: string) => {
+      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
       if (user) {
         const state = await api.setStep(stepId);
         applyAccountState(state);
@@ -224,11 +229,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [user, applyAccountState],
+    [loading, user, applyAccountState],
   );
 
   const clearStep = useCallback(
     async (stepId: string) => {
+      if (loading) throw new Error(ACCOUNT_LOADING_MESSAGE);
       if (user) {
         const state = await api.clearStep(stepId);
         applyAccountState(state);
@@ -241,7 +247,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [user, applyAccountState],
+    [loading, user, applyAccountState],
   );
 
   const applyLocal = useCallback(async () => {

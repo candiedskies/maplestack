@@ -25,7 +25,14 @@ export function AccountStack({
   onNotify,
   onAuthFailure,
 }: AccountStackProps) {
-  const { saved, progress, removeItem, setStep, clearStep } = useAccount();
+  const {
+    saved,
+    progress,
+    removeItem,
+    setStep,
+    clearStep,
+    loading,
+  } = useAccount();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +53,7 @@ export function AccountStack({
     action: () => Promise<void>,
     successText?: string,
   ) {
-    if (busyKey) return;
+    if (busyKey || loading) return;
     setBusyKey(key);
     setError(null);
     try {
@@ -71,7 +78,7 @@ export function AccountStack({
     title: string,
   ) {
     const key = `remove-${kind}-${id}`;
-    if (busyKey) return;
+    if (busyKey || loading) return;
     void runAction(
       key,
       () => removeItem(kind, id),
@@ -81,7 +88,7 @@ export function AccountStack({
 
   function toggleStep(stepId: string, title: string, done: boolean) {
     const key = `step-${stepId}`;
-    if (busyKey) return;
+    if (busyKey || loading) return;
     void runAction(
       key,
       () => (done ? clearStep(stepId) : setStep(stepId)),
@@ -153,7 +160,7 @@ export function AccountStack({
                         removeSaved('project', project.repo, project.name)
                       }
                       aria-label={`Remove ${project.name} from My Stack`}
-                      aria-disabled={busyKey ? 'true' : undefined}
+                      aria-disabled={busyKey || loading ? 'true' : undefined}
                       aria-busy={busy ? 'true' : undefined}
                     >
                       {busy ? (
@@ -213,7 +220,7 @@ export function AccountStack({
                         removeSaved('resource', resource.id, resource.title)
                       }
                       aria-label={`Remove ${resource.title} from My Stack`}
-                      aria-disabled={busyKey ? 'true' : undefined}
+                      aria-disabled={busyKey || loading ? 'true' : undefined}
                       aria-busy={busy ? 'true' : undefined}
                     >
                       {busy ? (
@@ -274,7 +281,7 @@ export function AccountStack({
                     onClick={() => toggleStep(step.id, step.title, done)}
                     aria-pressed={done}
                     aria-label={`${done ? 'Mark as not done' : 'Mark as done'}: ${step.title}`}
-                    aria-disabled={busyKey ? 'true' : undefined}
+                    aria-disabled={busyKey || loading ? 'true' : undefined}
                     aria-busy={busy ? 'true' : undefined}
                   >
                     {busy ? (
