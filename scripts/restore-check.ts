@@ -26,10 +26,10 @@ const CORE_TABLES = [
 
 function newestBackup(backupDir: string): string | null {
   if (!existsSync(backupDir)) return null;
-  const backups = readdirSync(backupDir)
-    .filter((name) => name.endsWith('.db'))
-    .map((name) => {
-      const path = join(backupDir, name);
+  const backups = readdirSync(backupDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.db'))
+    .map((entry) => {
+      const path = join(backupDir, entry.name);
       return { path, modified: statSync(path).mtimeMs };
     })
     .sort((a, b) => b.modified - a.modified);

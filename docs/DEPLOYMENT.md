@@ -6,7 +6,7 @@ Operations notes for a production MapleStack host: reverse proxy, process manage
 
 Run one MapleStack process against one SQLite database file.
 
-- Rate limits and login/vote counters live in memory in `server/security.ts`. They reset on restart and are not shared between processes. A second process would allow extra attempts.
+- Rate-limit counters live in memory in `server/security.ts`. They reset on restart and are not shared between processes, so a second process would allow extra attempts. Vote cooldowns, vote counts, sessions and auth tokens are stored in SQLite and are shared by any process that opens the same database file.
 - SQLite in WAL mode has one writer. Pointing several app processes at the same file adds lock waits without more write capacity.
 - If you need more than one app process later, move rate limits and sessions to a shared store and move the database to a client/server database first.
 
@@ -23,7 +23,7 @@ Proxy notes:
 
 - **TLS:** terminate TLS at the proxy. Production cookies use the `__Host-` prefix and `Secure`, so the public site must be HTTPS.
 - **HTTP/2:** the example sets `http2 on;` (nginx 1.25.1 or newer). On older nginx use `listen 443 ssl http2;`.
-- **Compression:** the example enables gzip for text, JSON, JavaScript and SVG. Brotli needs the `ngx_brotli` module; add `brotli on;` if it is installed.
+- **Compression:** the example enables gzip for text, JSON, JavaScript and SVG, and sets `gzip_proxied any;` so responses from the app are compressed. Brotli needs the `ngx_brotli` module; add `brotli on;` if it is installed.
 - **Timeouts:** connect 5 s, send and read 30 s. The API has no long-lived streams or uploads. Request bodies over 32 KiB are rejected by the app with `413`; the example proxy limit is 64 KiB.
 - **Headers:** let the app set security headers. Do not add a second CSP at the proxy; two policies block each other.
 - **Body size:** keep `client_max_body_size` near the app limit so large requests stop at the proxy.
@@ -34,7 +34,7 @@ Proxy notes:
 
 - `EnvironmentFile` uses `KEY=VALUE` lines. The app itself still reads `process.env` only and does not load `.env` files.
 - `WorkingDirectory` must be the repository root: the app serves `./dist` and the default database path is relative.
-- `ReadWritePaths` must include the folder that holds `DATABASE_PATH` and its `-wal` and `-shm` files.
+- `ReadWritePaths` must include the folder that holds `DATABASE_PATH` and its `-wal` and `-shm` files. Create that folder before the first start and give it to the service user, for example `install -d -o maplestack -g maplestack -m 750 /var/lib/maplestack`.
 - Start after `npm ci && npm run build`. `ExecStart=/usr/bin/node server/index.ts` with `NODE_ENV=production` is the same as `npm start`, without the npm wrapper.
 - On shutdown the app closes the HTTP server and database. `TimeoutStopSec=15` is longer than the app's 8-second exit timer.
 
@@ -69,10 +69,10 @@ npm run backup:check
 
 ### Schedule and retention
 
-- **Schedule:** run one backup every day, for example at 03:15 UTC. A daily backup plus a manual backup before upgrades or migrations is a reasonable start.
+- **Schedule:** run one backup every day, for example at 03:15 server time. A daily backup plus a manual backup before upgrades or migrations is a reasonable start.
 - **Retention:** keep at least 7 daily backups and 4 weekly copies. Remove local backups older than the retention window after a newer backup and its off-site copy succeed.
 - **Off-site copy:** copy each finished backup to storage on another host, disk or provider. The database holds email addresses, password hashes, session token hashes and account data, so restrict access, encrypt at rest, and do not put backups in the repository or a public bucket.
-- **Secrets:** keep `APP_SECRET` in your secret store, not only in the backup folder. Restoring with the same `APP_SECRET` keeps signed voter cookies and rate-limit fingerprints stable. Changing it signs out no accounts (sessions use random tokens) but resets voter cookies and rate-limit keys.
+- **Secrets:** keep `APP_SECRET` in your secret store, not only in the backup folder. Restoring with the same `APP_SECRET` keeps signed voter cookies and rate-limit fingerprints stable. Sessions are not affected by changing it, because they use random tokens. A new `APP_SECRET` invalidates existing voter cookies and changes the IP and email fingerprints, so voters get new identities and the rate-limit and vote IP checks start fresh.
 
 Example cron entry (adjust paths and user):
 

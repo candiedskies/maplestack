@@ -40,17 +40,19 @@ function run(): void {
   const tempPath = `${targetPath}.tmp-${process.pid}`;
   rmSync(tempPath, { force: true });
 
+  // Keep the backup file private from the moment SQLite creates it.
+  process.umask(0o077);
+
   // VACUUM INTO writes a transactionally consistent copy of the database
   // through SQLite, so it is safe while the app is running in WAL mode.
-  const source = new DatabaseSync(sourcePath);
   try {
-    source.exec('PRAGMA busy_timeout = 5000;');
-    source.prepare('VACUUM INTO ?').run(tempPath);
-  } finally {
-    source.close();
-  }
-
-  try {
+    const source = new DatabaseSync(sourcePath);
+    try {
+      source.exec('PRAGMA busy_timeout = 5000;');
+      source.prepare('VACUUM INTO ?').run(tempPath);
+    } finally {
+      source.close();
+    }
     chmodSync(tempPath, 0o600);
     renameSync(tempPath, targetPath);
   } catch (error) {

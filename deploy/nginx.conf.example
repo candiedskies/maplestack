@@ -30,9 +30,10 @@ server {
     # installed, add "brotli on;" and "brotli_types ..." here as well.
     gzip on;
     gzip_vary on;
+    gzip_proxied any;
     gzip_comp_level 5;
     gzip_min_length 1024;
-    gzip_types text/plain text/css application/json application/javascript image/svg+xml;
+    gzip_types text/plain text/css text/javascript application/json application/javascript image/svg+xml;
 
     # The API accepts request bodies up to 32 KiB. Keep the proxy limit close
     # so large requests are rejected before they fill proxy buffers.
