@@ -1,0 +1,29 @@
+# MapleStack systemd unit example.
+# Adjust User, WorkingDirectory, node path and paths before use.
+# Keep one running instance: rate limits are in memory and SQLite has one writer.
+
+[Unit]
+Description=MapleStack web app and API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=maplestack
+Group=maplestack
+WorkingDirectory=/opt/maplestack
+Environment=NODE_ENV=production
+# The app reads process.env only. systemd loads these KEY=VALUE lines itself.
+EnvironmentFile=/etc/maplestack/maplestack.env
+ExecStart=/usr/bin/node server/index.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+# Writable path for the SQLite database and its WAL files.
+ReadWritePaths=/var/lib/maplestack
+
+[Install]
+WantedBy=multi-user.target
