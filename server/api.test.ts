@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { createApp, formatWait } from './app.ts';
+import { createApp, formatWait } from './app-node.ts';
 import { isAdminEmail, loadConfig, type AppConfig } from './config.ts';
 import { openDatabase } from './db.ts';
 import type { EmailMessage, Mailer } from './email.ts';
@@ -2348,7 +2348,7 @@ test('account settings: change password and delete account', async () => {
 test('old database migration drops claims and verified while keeping rows', () => {
   const dir = mkdtempSync(join(tmpdir(), 'maplestack-migration-test-'));
   const dbPath = join(dir, 'old.db');
-  let migrated: DatabaseSync | null = null;
+  let migrated: ReturnType<typeof openDatabase> | null = null;
   try {
     const legacy = new DatabaseSync(dbPath);
     legacy.exec(`

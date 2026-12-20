@@ -1,5 +1,8 @@
 node_modules
 dist
+dist-worker
+.wrangler
+.sites.json
 /data
 .env
 .env.*

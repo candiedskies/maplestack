@@ -1,4 +1,4 @@
-import type { AppConfig } from './config.ts';
+import type { AppConfig } from './config-shared.ts';
 
 export interface EmailMessage {
   to: string;

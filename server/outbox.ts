@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import { stmt, type AppDatabase, type DbStatement } from './database.ts';
 import type { EmailMessage, Mailer } from './email.ts';
 import { logError } from './log.ts';
 
@@ -20,6 +20,7 @@ export interface OutboxRow {
 export interface OutboxOptions {
   baseDelayMs?: number;
   maxDelayMs?: number;
+  retryTimers?: boolean;
 }
 
 export interface Outbox {
@@ -38,23 +39,19 @@ function redactEmails(text: string): string {
   return text.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]');
 }
 
-export function enqueueOutbox(
-  db: DatabaseSync,
-  entry: {
-    userId: string;
-    kind: EmailKind;
-    recipient: string;
-    token: string;
-    now: number;
-    expiresAt: number;
-  },
-): void {
-  db.prepare(
+export function enqueueOutboxStatement(entry: {
+  userId: string;
+  kind: EmailKind;
+  recipient: string;
+  token: string;
+  now: number;
+  expiresAt: number;
+}): DbStatement {
+  return stmt(
     `INSERT INTO email_outbox (
       user_id, kind, recipient, token, created_at, expires_at,
       attempts, next_attempt_at, last_error
     ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
-  ).run(
     entry.userId,
     entry.kind,
     entry.recipient,
@@ -66,23 +63,24 @@ export function enqueueOutbox(
 }
 
 /** Remove queued mail for a user, optionally only for one purpose. */
-export function deleteOutboxForUser(
-  db: DatabaseSync,
+export function deleteOutboxForUserStatements(
   userId: string,
   kind?: EmailKind,
-): void {
+): DbStatement[] {
   if (kind) {
-    db.prepare('DELETE FROM email_outbox WHERE user_id = ? AND kind = ?').run(
-      userId,
-      kind,
-    );
-  } else {
-    db.prepare('DELETE FROM email_outbox WHERE user_id = ?').run(userId);
+    return [
+      stmt(
+        'DELETE FROM email_outbox WHERE user_id = ? AND kind = ?',
+        userId,
+        kind,
+      ),
+    ];
   }
+  return [stmt('DELETE FROM email_outbox WHERE user_id = ?', userId)];
 }
 
 export function createOutbox(deps: {
-  db: DatabaseSync;
+  db: AppDatabase;
   sendEmail: Mailer;
   buildMessage: (
     kind: EmailKind,
@@ -90,6 +88,7 @@ export function createOutbox(deps: {
     token: string,
   ) => EmailMessage;
   options?: OutboxOptions;
+  onBackground?: (promise: Promise<unknown>) => void;
 }): Outbox {
   const baseDelayMs = Math.max(
     1,
@@ -99,6 +98,7 @@ export function createOutbox(deps: {
     baseDelayMs,
     Math.floor(deps.options?.maxDelayMs ?? OUTBOX_MAX_DELAY_MS),
   );
+  const retryTimers = deps.options?.retryTimers !== false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
   let stopped = false;
@@ -111,14 +111,13 @@ export function createOutbox(deps: {
   async function runDue(now = Date.now()): Promise<number> {
     if (stopped) return 0;
     // An expired link must never be sent, so drop it without trying.
-    deps.db.prepare('DELETE FROM email_outbox WHERE expires_at <= ?').run(now);
+    await deps.db.run('DELETE FROM email_outbox WHERE expires_at <= ?', now);
     let processed = 0;
     while (!stopped) {
-      const rows = deps.db
-        .prepare(
-          'SELECT * FROM email_outbox WHERE next_attempt_at <= ? ORDER BY id ASC LIMIT 10',
-        )
-        .all(now) as unknown as OutboxRow[];
+      const rows = await deps.db.all<OutboxRow>(
+        'SELECT * FROM email_outbox WHERE next_attempt_at <= ? ORDER BY id ASC LIMIT 10',
+        now,
+      );
       if (rows.length === 0) break;
       for (const row of rows) {
         if (stopped) break;
@@ -126,7 +125,7 @@ export function createOutbox(deps: {
           await deps.sendEmail(
             deps.buildMessage(row.kind, row.recipient, row.token),
           );
-          deps.db.prepare('DELETE FROM email_outbox WHERE id = ?').run(row.id);
+          await deps.db.run('DELETE FROM email_outbox WHERE id = ?', row.id);
         } catch (error) {
           const attempts = Number(row.attempts) + 1;
           const delay = retryDelay(attempts);
@@ -134,11 +133,13 @@ export function createOutbox(deps: {
             error instanceof Error ? error.message : String(error);
           const message = redactEmails(rawMessage).slice(0, 300);
           const stack = error instanceof Error ? error.stack : undefined;
-          deps.db
-            .prepare(
-              'UPDATE email_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?',
-            )
-            .run(attempts, now + delay, message, row.id);
+          await deps.db.run(
+            'UPDATE email_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?',
+            attempts,
+            now + delay,
+            message,
+            row.id,
+          );
           // Log the failure without the token, recipient or email body.
           logError({
             msg: 'Email delivery failed; retry scheduled',
@@ -162,18 +163,19 @@ export function createOutbox(deps: {
     try {
       while (!stopped) {
         await runDue();
-        if (stopped) break;
-        const row = deps.db
-          .prepare('SELECT MIN(next_attempt_at) AS next FROM email_outbox')
-          .get() as { next: number | null } | undefined;
-        if (!row || row.next === null) break;
-        const delay = Math.max(0, Number(row.next) - Date.now());
+        if (stopped || !retryTimers) break;
+        const row = await deps.db.get<{ next: number | null }>(
+          'SELECT MIN(next_attempt_at) AS next FROM email_outbox',
+        );
+        const next = row?.next;
+        if (next === undefined || next === null) break;
+        const delay = Math.max(0, Number(next) - Date.now());
         if (delay > 0) {
           timer = setTimeout(() => {
             timer = null;
             void pump();
           }, delay);
-          timer.unref();
+          timer.unref?.();
           break;
         }
       }
@@ -196,7 +198,9 @@ export function createOutbox(deps: {
         clearTimeout(timer);
         timer = null;
       }
-      void pump();
+      const task = pump();
+      if (deps.onBackground) deps.onBackground(task);
+      else void task;
     },
     runDue,
     stop() {

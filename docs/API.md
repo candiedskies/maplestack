@@ -1,6 +1,6 @@
 # API Reference
 
-The API is served by Hono from the same origin as the frontend under `/api`. In development, Vite proxies `/api` to `http://127.0.0.1:8787`. In production, `npm start` serves both the built frontend and the API.
+The API is served by Hono from the same origin as the frontend under `/api`. In development, Vite proxies `/api` to `http://127.0.0.1:8787`. In production, Node `npm start` serves both the built frontend and the API, and the Freebuff Sites Worker serves the same routes with a D1 database.
 
 ## Common rules
 
@@ -11,12 +11,12 @@ The API is served by Hono from the same origin as the frontend under `/api`. In 
 - **Request id and logs:** every response has an `X-Request-Id` header. The server writes one JSON log line per request with `time`, `level`, `msg: "request"`, `requestId`, `method`, `path` (no query string), `status` and `durationMs`. Unhandled errors log `msg: "Request failed"` with `requestId`, `method`, `path`, `status`, `error` and `stack`. Tokens, passwords, request bodies and email bodies are not logged.
 - **Errors:** error JSON has `{ "error": string }`. Some errors add `code` and `retryAfterSeconds`. `429` responses also set the `Retry-After` header.
 - **Unknown API paths:** `/api` and `/api/*` return `404 { "error": "Not found." }`.
-- **Security headers:** CSP (`default-src 'self'`; `base-uri 'self'`; `connect-src 'self' https://api.github.com`; `font-src 'self'`; `form-action 'self'`; `frame-ancestors 'none'`; `img-src 'self' data:`; `object-src 'none'`; `script-src 'self'`; `style-src 'self' 'unsafe-inline'`), `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`. Production adds HSTS (`max-age=31536000; includeSubDomains`). The GitHub API origin lets the Projects page sync repository stats from the browser. The production API test asserts the `connect-src` value.
+- **Security headers:** CSP (`default-src 'self'`; `base-uri 'self'`; `connect-src 'self' https://api.github.com`; `font-src 'self' data:`; `form-action 'self'`; `frame-ancestors 'none'`; `img-src 'self' data:`; `object-src 'none'`; `script-src 'self'`; `style-src 'self' 'unsafe-inline'`), `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`. Production adds HSTS (`max-age=31536000; includeSubDomains`). The GitHub API origin lets the Projects page sync repository stats from the browser. `font-src` allows inline `data:` fonts from Fontsource. The policy does not allow third-party analytics scripts; on Freebuff Sites this blocks the host-injected Cloudflare beacon. The production API test asserts the `connect-src` value.
 - **Cookies:**
   - Session: `maplestack_session` in dev, `__Host-maplestack_session` in production. 14 days, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` in production.
   - Voter: `maplestack_voter` in dev, `__Host-maplestack_voter` in production. 400 days, `HttpOnly`, `SameSite=Lax`, `Secure` in production. Value is a random ID plus an HMAC signature. Created on `GET /api/toplist` or `POST /api/toplist/view` when absent or invalid.
-- **Rate limits:** in memory per process, keyed by HMAC-hashed IP or email fingerprint derived from `APP_SECRET`. They reset on restart and are not shared between processes.
-- **IP source:** when `trustProxy` is on, the server takes the rightmost valid IP from `X-Forwarded-For`. Otherwise it uses the socket address.
+- **Rate limits:** stored in the `rate_limits` table, keyed by HMAC-hashed IP or email fingerprint derived from `APP_SECRET`. Counters expire after their time window and are shared by all processes or Worker isolates that use the same database.
+- **IP source:** Workers use Cloudflare's `CF-Connecting-IP` header when present. On Node, when `trustProxy` is on, the server takes the rightmost valid IP from `X-Forwarded-For`; otherwise it uses the socket address.
 
 ## Removed routes
 
@@ -53,7 +53,7 @@ The `429` error message includes a wait such as `Try again in 24h.` or `Try agai
 
 ### `GET /api/health`
 
-Runs a cheap SQLite query (`SELECT 1`).
+Runs a cheap database query (`SELECT 1` on SQLite or D1).
 
 - Healthy: `200 { "ok": true }`.
 - Database query fails: `503 { "ok": false }`. The reply has no error detail or file path; the server log records the error.
@@ -515,16 +515,16 @@ Body: `{ "hidden": true }` or `{ "hidden": false }`.
 
 ## Production static hosting
 
-When `NODE_ENV=production`:
+When `NODE_ENV=production` on Node, or on a deployed Worker:
 
-- Non-API `GET` requests serve files from `./dist`.
+- Non-API `GET` requests serve files from `./dist` on Node, or from the `env.ASSETS` binding on Workers. Behavior and cache headers are the same in both runtimes.
 - Hashed files under `/assets/*` that exist get `Cache-Control: public, max-age=31536000, immutable`.
 - `index.html`, root static files and the SPA fallback get `Cache-Control: no-cache`. The server replaces the `__APP_BASE_URL__` placeholder in `index.html` with `APP_BASE_URL`, so the initial canonical, Open Graph and Twitter tags use the public origin. Client pages update the title, description, canonical link, Open Graph/Twitter tags and `robots` meta (`noindex` for `/account*`).
 - `/robots.txt` and `/sitemap.xml` are served from the `dist` templates with `__APP_BASE_URL__` replaced by `APP_BASE_URL` and `Cache-Control: no-cache`. They return `404` with `no-store` if the files are missing from `dist`. Robots disallows `/account`, `/owners` and `/api/`.
 - Missing `/assets/*` paths (including `/assets` and `/assets/`) return plain text `404 Not found.` with `Cache-Control: no-store`. Missing file-like paths (the last path segment contains a dot, for example `/missing.png`) also return `404`; they never fall back to `index.html`.
 - Only extensionless non-API `GET` paths fall back to `./dist/index.html` so React Router can handle app routes. Unknown client routes render the not-found page (no redirect).
 - Unknown API paths still return JSON `404`.
-- The server must be started from the repository root (the static root is relative).
+- On Node the server must be started from the repository root (the static root is relative). On Workers, the Sites manifest uploads `dist/` as assets and sets `spa: false`; the Worker handles the HTML shell fallback itself so missing assets still return `404`.
 
 Compression belongs at the reverse proxy. The nginx example sets `gzip on;`, `gzip_proxied any;` and `gzip_types` with `text/javascript`; brotli needs the `ngx_brotli` module. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
@@ -533,9 +533,10 @@ In development, non-API `GET` requests to the API port return plain text `MapleS
 ## Email behavior
 
 - With `RESEND_API_KEY` set, the server sends `POST https://api.resend.com/emails` with an 8-second timeout.
-- Without a key in development, emails print to the API log as `[email:dev]` blocks with full text links when they are sent.
-- In production, `RESEND_API_KEY` and `EMAIL_FROM` are required at startup.
+- Without a key in Node development, emails print to the API log as `[email:dev]` blocks with full text links when they are sent.
+- Node production requires `RESEND_API_KEY` and `EMAIL_FROM` at startup. Workers allow them to be missing at boot so public pages work, but delivery fails and queued rows retry until the secrets are set in Sites.
 - Confirmation and reset emails are stored in the `email_outbox` table in the same transaction as the auth token. The outbox sends due rows in the background, including pending rows after a restart. A row is deleted after a successful send. On failure the row stays with `attempts + 1`, `last_error` (up to 300 characters) and a retry time using backoff: 30 seconds first, doubling each attempt, capped at 15 minutes. Retries continue until the link expires; expired rows are deleted without sending.
+- On Workers there are no long-lived timers. Due rows are processed with `ctx.waitUntil` on API requests other than `/api/health`; the first API request after a cold start resumes pending rows. A pending email may wait for the next API request before it is retried.
 - A new token for the same user and purpose replaces older queued mail, and using a token or changing the password removes queued mail. Account deletion cascades outbox rows.
 - Failures log a JSON error line with `msg: "Email delivery failed; retry scheduled"`, outbox id, kind, attempts, retry delay, error message and stack. Email addresses in the error text and stack are replaced with `[email]`, and `last_error` stores the redacted message (up to 300 characters). Tokens, recipients and email bodies are not logged. Registration returns `201` and resend/forgot return generic `202` even when delivery fails.
 - Delivery is at least once: a crash between a provider accepting a message and the outbox deleting the row can send the same email twice. Each link still works once.

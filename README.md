@@ -24,9 +24,10 @@ MapleStack source code is released under the [MIT License](LICENSE). See [Licens
 ## Stack
 
 - **Frontend:** React 19, React Router 7, Vite 8, TypeScript, lucide-react, bundled font packages.
-- **Backend:** Hono 5 on Node.js, `node:sqlite`, zod, `@node-rs/argon2`.
-- **Email:** Resend REST API through `fetch`. Confirmation and reset emails are queued in the SQLite `email_outbox` table, retried with backoff and resumed after a restart. In development, email messages print in the API log.
-- **Database:** SQLite in WAL mode. Tables are created on startup. The 9 starter top-list servers are seeded on startup.
+- **Backend:** Hono 5, zod and Web Crypto. Node 24 runs the same app with `@hono/node-server` and `node:sqlite`; Cloudflare Workers runs it with D1 (`env.DB`) and static assets (`env.ASSETS`). Passwords use PBKDF2-SHA256 (210,000 iterations); tokens use SHA-256; voter cookies and IP/email fingerprints use HMAC-SHA256.
+- **Email:** Resend REST API through `fetch`. Confirmation and reset emails are queued in the `email_outbox` table, retried with backoff and resumed after a restart. In Node development, email messages print in the API log. On Workers, due retries run in the background of API requests because Workers have no long-lived timers.
+- **Database:** Node uses SQLite in WAL mode; Workers use D1. Tables are created on startup, including `rate_limits` so limits are shared across processes or Worker isolates. The 9 starter top-list servers are seeded on startup.
+- **Hosting:** Published on Freebuff Sites (Cloudflare Workers + D1): production `https://maplestack-k7mqnq.freebuff.site`, preview `https://maplestack-k7mqnq-preview.freebuff.site`.
 - **Checks:** ESLint 10 (JavaScript and TypeScript recommended rules, React Hooks and React Refresh), Prettier and Playwright Chromium smoke tests.
 
 ## Requirements
@@ -72,9 +73,12 @@ Development defaults:
 | `npm run dev` | Vite dev server on `0.0.0.0:3000`, with an `/api` proxy to `127.0.0.1:8787`. |
 | `npm run dev:api` | API with `node --watch server/index.ts`. |
 | `npm run build` | Typechecks client and server, then builds the frontend to `dist/`. |
+| `npm run build:worker` | Bundles the Worker to `dist-worker/worker.js` and writes the Sites deploy manifest `dist-worker/manifest.json`. Run `npm run build` first so `dist/` is current. |
+| `npm run build:site` | Runs `npm run build` and `npm run build:worker`. |
+| `npm run dev:worker` | Builds the site, then starts Wrangler with `wrangler.local.jsonc`, a local D1 database and development cookies/log email. |
 | `npm run typecheck` | `tsc --noEmit` for `src` and `server`. |
-| `npm run lint` | Runs ESLint over source, server, scripts, tests, `public/theme.js` and config files. |
-| `npm run format:check` | Checks formatting with Prettier. Markdown, `public/`, build output, backups and test reports are ignored. |
+| `npm run lint` | Runs ESLint over source, server, scripts, tests, `public/theme.js` and config files. Generated `dist/`, `dist-worker/` and `.wrangler/` are ignored. |
+| `npm run format:check` | Checks formatting with Prettier. Markdown, `public/`, build output (`dist`, `dist-worker`), `.wrangler`, backups and test reports are ignored. |
 | `npm test` / `npm run test:api` | Runs the 21 API tests with `node --test server/api.test.ts`. |
 | `npm run test:e2e` | Builds the frontend and runs 12 Playwright Chromium smoke tests with a temporary database and a JSONL fake mail sink. No real email or GitHub request is made. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
@@ -90,20 +94,41 @@ Copy the names from `.env.example` into your environment. Never put secret value
 
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |
-| `APP_SECRET` | Production | Random dev file | At least 32 characters. Signs voter cookies and derives IP and email rate-limit hashes. Keep it stable in production; changing it resets signed voter identities and rate-limit fingerprints. |
-| `DATABASE_PATH` | No | `data/maplestack.db` | SQLite file path. Use a persistent disk in production. |
+| `APP_SECRET` | Production | Random dev file | At least 32 characters. Signs voter cookies and derives IP and email rate-limit hashes. Keep it stable; changing it resets signed voter identities and rate-limit fingerprints. On Workers, an explicit `APP_SECRET` is used when set; otherwise a generated secret is stored once in D1 `site_settings`. Set `APP_SECRET` in Sites secrets for explicit control. |
+| `DATABASE_PATH` | No | `data/maplestack.db` | Node SQLite file path. Use a persistent disk in production. Ignored on Workers, which use the D1 binding `DB`. |
 | `BACKUP_DIR` | No | `backups` | Folder for `npm run backup` output and the default for `npm run backup:check`. Read by the scripts only. `/backups` is gitignored. |
 | `PORT` | No | `8787` dev, `3000` production | Listening port. Must be a whole number from 1 to 65535; any other value stops startup. |
 | `HOST` | No | `127.0.0.1` dev, `0.0.0.0` production | Listening address. |
-| `TRUST_PROXY` | No | On in dev when host is loopback; off in production | Set to `1` behind an HTTPS reverse proxy so the server reads the rightmost valid `X-Forwarded-For` address. Only `1` or `0` is accepted; any other value stops startup. |
+| `TRUST_PROXY` | No | On in dev when host is loopback; off in production | Set to `1` behind an HTTPS reverse proxy so the server reads the rightmost valid `X-Forwarded-For` address. Only `1` or `0` is accepted; any other value stops startup. Workers use Cloudflare's `CF-Connecting-IP` header when present and default to `TRUST_PROXY=1`, except local `APP_ENV=development`. |
 | `APP_ORIGINS` | No | Empty | Comma-separated extra origins allowed to make state-changing API calls, for example `https://preview.example`. Entries are normalized (lowercase host, default ports removed) and must be origins with no path, query or hash. Production requires `https://`. Same-host origins are always allowed. Set this when a proxy or tunnel rewrites the `Host` header. |
-| `APP_BASE_URL` | Production | `http://localhost:3000` in dev | Public frontend origin used in email links. Must be an `https://` origin with no path, query or hash in production. |
-| `RESEND_API_KEY` | Production | Empty | Resend API key. When empty in development, emails print in the API log. |
-| `EMAIL_FROM` | Production | `MapleStack <noreply@localhost>` in dev | Sender address on a verified Resend domain. Must contain a valid email address. |
+| `APP_BASE_URL` | Production | `http://localhost:3000` in dev; request origin on Workers | Public frontend origin used in email links, canonical URLs and sitemap links. Must be an `https://` origin with no path, query or hash in production. On Workers it derives from each request origin when unset. |
+| `RESEND_API_KEY` | Production (email) | Empty | Resend API key. When empty in Node development, emails print in the API log. On Workers the app still boots without it so public pages work, but delivery fails and queued emails retry until the secret is set. |
+| `EMAIL_FROM` | Production (email) | `MapleStack <noreply@localhost>` in dev | Sender address on a verified Resend domain. Must contain a valid email address. Same Worker boot behavior as `RESEND_API_KEY`. |
 | `ADMIN_EMAILS` | No | Empty | Comma-separated staff email allowlist. Entries are trimmed, lowercased, deduplicated and must be valid email addresses. An invalid entry stops startup in development and production. Staff routes also require the account to confirm its email address. |
 | `NODE_ENV` | No | Development | `production` enables production checks, HTTPS-only cookies with the `__Host-` prefix, and static hosting of `dist/`. |
 
-Production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY` or `EMAIL_FROM` is missing or invalid. Startup also fails in development and production when `PORT`, `TRUST_PROXY` or `APP_ORIGINS` is invalid, or when any `ADMIN_EMAILS` entry is not a valid email address. Production also requires `https://` entries in `APP_ORIGINS`.
+Node production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY` or `EMAIL_FROM` is missing or invalid. Startup also fails in development and production when `PORT`, `TRUST_PROXY` or `APP_ORIGINS` is invalid, or when any `ADMIN_EMAILS` entry is not a valid email address. Production also requires `https://` entries in `APP_ORIGINS`. Workers allow missing email settings and missing `APP_SECRET` at boot (D1 bootstrap); set all four in Sites secrets for full account email and staff features.
+
+## Freebuff Sites deployment (Cloudflare Workers + D1)
+
+The live site runs on Freebuff Sites. Preview (`https://maplestack-k7mqnq-preview.freebuff.site`) and production (`https://maplestack-k7mqnq.freebuff.site`) each have their own D1 database bound as `DB`.
+
+1. Build with `npm run build:site`. This writes `dist/`, `dist-worker/worker.js` and `dist-worker/manifest.json`.
+2. Deploy the manifest with Sites (`manifestPath: "dist-worker/manifest.json"`) or the Publish button. The manifest uploads only `dist-worker/worker.js` and the public files in `dist/`; `spa` is `false` because the Worker handles SPA fallback itself and missing assets must return `404`.
+3. The Worker creates its tables and seeds the 9 starter servers on the first request. The D1 adapter skips the schema batch on later cold isolates once `site_settings` exists.
+4. Add secrets in Sites → Secrets: `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` (for staff moderation) and optionally `APP_SECRET`. Without the email secrets, public pages work, but registration and reset emails fail to send and stay queued for retry until the secrets are added. Without `ADMIN_EMAILS`, no account has staff access.
+5. Open the deployed URL and repeat the account, staff and origin checks from [docs/HANDOFF.md](docs/HANDOFF.md#manual-smoke-checklist-after-deployment).
+
+Worker differences from the Node server:
+
+- No Node built-ins, native addons, filesystem or long-lived timers. The email outbox processes due retries on API requests (except `/api/health`) through `waitUntil`.
+- Rate limits live in the D1 `rate_limits` table and are shared by all Worker isolates. `GET /api/health` still runs a cheap D1 query.
+- Static files come from the `ASSETS` binding. Hashed `/assets/*` files are immutable; root files and SPA routes use `no-cache`; missing assets and file-like paths return `404`; extensionless app routes fall back to the HTML shell.
+- `APP_ENV=development` is only for local Wrangler. Deployed preview and production use production cookies (`__Host-` with `Secure`), HSTS and the real mailer.
+- `scripts/backup-db.ts` and `scripts/restore-check.ts` operate on a local Node SQLite file only. D1 backup/restore has not been configured or verified yet.
+- Freebuff Sites injects a Cloudflare Web Analytics beacon into HTML; the site's CSP intentionally blocks it, so the privacy policy statement of no third-party analytics remains true. The browser console shows that one blocked-script error on deployed pages.
+
+## Production deployment (Node)
 
 ## Production deployment
 
@@ -125,13 +150,13 @@ Production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY
 Important production notes:
 
 - Start the server from the repository root. Static files are served from `./dist`, and the default database path is relative.
-- Run one app process per database. In-memory rate limits reset on restart and are not shared between processes, and SQLite has one writer. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Run one app process per database on Node. Rate-limit counters are stored in the `rate_limits` table and are shared by any process that uses the same database, but Node SQLite still has one writer. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - Logs are JSON lines. Each request logs method, path (without query string), status, duration and a request id, also sent as the `X-Request-Id` response header. Server errors log a stack trace. Tokens, passwords, request bodies and email bodies are not logged.
 - Confirmation and reset emails wait in the `email_outbox` table until sent or until the link expires. Failed sends retry with backoff (30 seconds, doubling to a 15-minute cap). A restart resumes pending rows. Pending rows hold a one-time link token, so backups contain them until they are sent or expire.
 - Backups contain email addresses, password hashes and account data. Keep them out of the repository (the `/backups` folder is gitignored), restrict access and copy them off-site.
 - Before launch, replace the placeholder contact address `contact@maplestack.example` in `src/data/legal.ts` with a monitored mailbox. It is linked in the footer, Account page, Privacy policy and Terms of use.
 - Production cookies are named `__Host-maplestack_session` and `__Host-maplestack_voter` and are `HttpOnly`, `SameSite=Lax` and `Secure`. The site must run over HTTPS.
-- Security headers include a Content Security Policy. `connect-src` allows same-origin requests and `https://api.github.com` so the Projects page GitHub sync works in production. See [Known issues](docs/HANDOFF.md#known-issues-and-next-steps) for remaining open items.
+- Security headers include a Content Security Policy. `connect-src` allows same-origin requests and `https://api.github.com` so the Projects page GitHub sync works in production. `font-src` allows `data:` for Fontsource font data. See [Known issues](docs/HANDOFF.md#known-issues-and-next-steps) for remaining open items.
 - `npm start` does not load `.env`. Set variables in the host environment.
 
 ## Project structure
@@ -140,6 +165,7 @@ Important production notes:
 .
 ├── scripts/
 │   ├── backup-db.ts      # WAL-safe SQLite backup (VACUUM INTO)
+│   ├── build-worker.mjs  # Bundles the Worker and writes the Sites deploy manifest
 │   ├── e2e-server.ts     # Serves dist and the API for E2E with a temp DB and fake mail sink
 │   └── restore-check.ts  # Restore a backup to a temp path and check core table counts
 ├── deploy/
@@ -147,12 +173,22 @@ Important production notes:
 │   └── maplestack.service # systemd unit for one app process
 ├── server/
 │   ├── index.ts          # Node server entry, config error exit, graceful shutdown
-│   ├── app.ts            # Hono routes, middleware, auth, account, staff, top-list, analytics, static hosting and request logs
-│   ├── config.ts         # Environment loading, strict validation and production checks
-│   ├── db.ts             # SQLite schema, seed insert, pruning, migrations
-│   ├── security.ts       # Argon2 hashing, sessions, voter cookie, IP hashing, origin check, rate limits
+│   ├── app.ts            # Shared async Hono app: routes, middleware, auth, account, staff, toplist, analytics, logs
+│   ├── app-node.ts       # Node app factory (SQLite + Node static hosting)
+│   ├── app-env.ts        # Shared Hono environment types
+│   ├── database.ts       # Async AppDatabase interface, statement helper and constraint checks
+│   ├── db.ts             # Node SQLite adapter, migrations and seed
+│   ├── db-shared.ts      # Shared schema, row mappers, seed statements and pruning helpers
+│   ├── d1.ts             # D1 adapter, schema/seed init and D1 app-secret bootstrap
+│   ├── config.ts         # Node environment loading, strict validation and production checks
+│   ├── config-shared.ts  # Shared config parsing and validation
+│   ├── worker.ts         # Cloudflare Worker entrypoint using env.DB and env.ASSETS
+│   ├── worker-config.ts  # Worker config from request origin and env
+│   ├── worker-frontend.ts # Asset serving and caching for Workers
+│   ├── node-frontend.ts  # Static and SPA serving for Node
+│   ├── security.ts       # PBKDF2-SHA256, Web Crypto tokens/HMACs, sessions, voter cookie, origin check, rate limits
 │   ├── email.ts          # Resend delivery and development log mailer
-│   ├── outbox.ts         # SQLite email outbox with backoff retries
+│   ├── outbox.ts         # Email outbox with backoff retries (SQLite/D1)
 │   ├── log.ts            # JSON log line helpers
 │   ├── validation.ts     # zod request schemas
 │   └── api.test.ts       # Node API test suite (21 tests)
@@ -181,9 +217,13 @@ Important production notes:
 │   └── images/           # Hero illustrations
 ├── docs/
 │   ├── API.md            # API reference
-│   └── HANDOFF.md        # Verified state, export steps, known issues
+│   ├── DEPLOYMENT.md     # Node proxy/process/backup guide and Sites notes
+│   ├── HANDOFF.md        # Verified state, export steps, known issues
+│   └── PRODUCTION_PLAN.md # Phases and launch gate
 ├── data/                 # Local SQLite DB and dev secret (gitignored)
-├── dist/                 # Build output (gitignored)
+├── dist/                 # Frontend build output (gitignored)
+├── dist-worker/          # Worker bundle and Sites manifest (gitignored)
+├── wrangler.local.jsonc  # Local Wrangler config with ASSETS and D1 bindings
 ├── LICENSE               # MIT license for the MapleStack source code
 ├── package.json
 ├── package-lock.json
@@ -242,7 +282,15 @@ npm run test:e2e
 
 `npm run test:e2e` builds the app, starts `scripts/e2e-server.ts` on `127.0.0.1:4173` with development cookies and headers, and uses `/tmp/maplestack-e2e` for the temporary SQLite database and `emails.jsonl` fake mail sink. The fake mailer captures confirmation emails locally; the suite never calls Resend or GitHub. The 12 serial tests cover public routes at 1440 px and 390 px without horizontal overflow, old `/owners` links keeping query tokens, the theme toggle, the project modal deep link, guest saves and launch progress, sign-up and confirmation with guest merge, sign-out and sign-in, adding and editing a listing, staff hide and restore, suggestion review, deleting a listing and account deletion. The test server and `globalTeardown` remove the temporary database and mail sink after the run.
 
-Last verified on 2026-12-19:
+Last verified on 2026-12-20 (Phase 4 Sites port and deployment):
+
+- `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `npm run build:worker` and `npm test` (21 tests, 0 failures) passed. `npm run test:e2e` passed 12 Playwright Chromium tests against the Node test server.
+- GitHub Actions run `50556372432` passed for the pushed commit before the Phase 4 changes.
+- A local Wrangler + D1 run (`APP_ENV=development`, config `wrangler.local.jsonc`) passed the API/static flow: `/api/health`, home and asset headers, SPA fallback, missing asset `404`, robots/sitemap, toplist seeds, registration plus confirmation via the dev mail log, session state, listing create/edit/analytics/vote/redirect/delete and origin `403`. D1 tables and seed rows were created by the Worker.
+- Freebuff Sites preview and production were deployed with `manifestPath: dist-worker/manifest.json` and both report `published: true` via `sites inspect`. Live preview checks covered HTTP headers, immutable assets, missing-asset `404`, SPA routes, production `__Host-` voter cookies, origin `403`, public pages at 1440 px and 390 px, project modal, fonts and console errors. Production repeated the HTTP checks and browser checks on `/`, `/resources`, `/toplist`, `/privacy`, `/terms`, `/account` and `/missing-route` with no horizontal overflow. The only browser console errors were the host-injected Cloudflare beacon blocked by CSP and the expected guest `/api/account/state` `401`; all three bundled fonts loaded.
+- Not verified on the live Site: real Resend delivery, account confirmation/reset, sign-in, listings, votes, staff moderation, saved/progress sync, password change and account deletion. No Resend, email sender or `ADMIN_EMAILS` secrets exist there yet. D1 backup/restore, monitoring and the full manual staging checklist also remain open.
+
+Earlier verification on 2026-12-19:
 
 - `npm run typecheck` passed.
 - `npm run build` passed.

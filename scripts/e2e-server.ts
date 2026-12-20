@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { serve } from '@hono/node-server';
-import { createApp } from '../server/app.ts';
+import { createApp } from '../server/app-node.ts';
 import { loadConfig } from '../server/config.ts';
 import type { Mailer } from '../server/email.ts';
 

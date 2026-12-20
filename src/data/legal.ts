@@ -39,7 +39,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         id: 'account-data',
         heading: 'Account and email data',
         paragraphs: [
-          'You need a confirmed email address to sign in. We store your email address, an Argon2 hash of your password (never the password itself), your confirmation status and the time the account was created.',
+          'You need a confirmed email address to sign in. We store your email address, a PBKDF2-SHA256 hash of your password (never the password itself), your confirmation status and the time the account was created.',
           `Confirmation and password reset emails go through Resend. Each one-time link token is stored only as a hash. The email outbox keeps the recipient address and token until the message is sent or the link expires.`,
         ],
       },
@@ -78,7 +78,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocument> = {
         paragraphs: [
           'MapleStack has no advertising trackers or third-party analytics. The optional Sync GitHub button asks the GitHub API for public repository stats directly from your browser. It does not send your account data. The result is cached in this browser under maplestack.repoStats.v1.',
           'Server request logs record the method, path without query string, status, duration and a random request ID. Error logs include a stack trace. Tokens, passwords, request bodies and email bodies are never logged.',
-          'Rate limits use HMAC-hashed IP addresses and email fingerprints in memory. They reset when the server restarts. Raw vote and view-deduplication rows are pruned to a 48-hour window; cumulative vote totals and daily stats remain.',
+          'Rate limits use HMAC-hashed IP addresses and email fingerprints stored in the app database. The counters expire automatically after their time window. Raw vote and view-deduplication rows are pruned to a 48-hour window; cumulative vote totals and daily stats remain.',
         ],
       },
       {

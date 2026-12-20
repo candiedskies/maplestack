@@ -8,6 +8,8 @@ export default tseslint.config(
   {
     ignores: [
       'dist',
+      'dist-worker',
+      '.wrangler',
       'node_modules',
       'data',
       'screenshots',

@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server';
-import { createApp } from './app.ts';
+import { createApp } from './app-node.ts';
 import { loadConfig, type AppConfig } from './config.ts';
 
 let config: AppConfig;

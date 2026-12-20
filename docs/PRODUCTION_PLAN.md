@@ -4,7 +4,7 @@
 
 **Goal:** Launch MapleStack as a production-ready community index with a unified Account area, email-verified server listings, saved projects and resources, synced launch progress, moderated submissions, and safe operations.
 
-**Architecture:** Keep the React/Vite frontend and Hono/SQLite backend. Remove DNS verification and claims. Signed-in accounts own their own server listings and account data. A shared account context on the client syncs saved items and launch progress for signed-in users and falls back to local storage for guests. Staff accounts are selected by an environment allowlist and get a small moderation panel in the Account area.
+**Architecture:** Keep the React/Vite frontend and Hono/SQLite backend. **Deployment update (2026-12-20):** the same async Hono app also runs on Cloudflare Workers with D1 and static assets on Freebuff Sites; password hashing moved from Argon2 to Web Crypto PBKDF2-SHA256 and rate-limit counters from memory to the `rate_limits` table. The Node SQLite server, tests and backup scripts still work. Remove DNS verification and claims. Signed-in accounts own their own server listings and account data. A shared account context on the client syncs saved items and launch progress for signed-in users and falls back to local storage for guests. Staff accounts are selected by an environment allowlist and get a small moderation panel in the Account area.
 
 **Tech Stack:** React 19, React Router 7, Vite 8, TypeScript, Hono 5, Node 24, `node:sqlite`, zod, Resend, Playwright for browser tests.
 
@@ -253,6 +253,8 @@ Delete:
 - [x] Check: all docs links and anchors resolve; CI passes. (Local checks match the workflow; the GitHub Actions run is unverified until push.)
 
 ## Phase 4 — Launch gate
+
+**Status (2026-12-20):** Partial. The site is published on Freebuff Sites at `https://maplestack-k7mqnq.freebuff.site` (preview: `https://maplestack-k7mqnq-preview.freebuff.site`) on Cloudflare Workers + D1. The port passed local checks (`typecheck`, `lint`, `format:check`, `build`, `build:worker`, 21 API tests, 12 E2E tests), a full local Wrangler + D1 API flow with the dev mailer, and live public HTTP/browser checks on preview and production. The checkboxes below stay open because real Resend delivery, Site account/staff/voting flows, D1 backup/restore, monitoring/uptime, a tested rollback record, the placeholder contact address and the full manual checklist are not complete. See `docs/HANDOFF.md` for the exact checked and open items.
 
 - [ ] Deploy to staging with a real HTTPS domain, reverse proxy, real `APP_SECRET`, `APP_ORIGINS` if needed, `ADMIN_EMAILS`, real `RESEND_API_KEY`, verified `EMAIL_FROM` and persistent `DATABASE_PATH`.
 - [ ] Verify real confirmation and reset emails arrive, links open `/account/confirm` and `/account/reset`, and expired/reused links fail safely.

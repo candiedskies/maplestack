@@ -2,11 +2,15 @@
 
 Use this guide to export MapleStack or hand it to another coding agent. It records what was verified, what is still open, and what to copy.
 
-## Status snapshot (2026-12-19)
+## Status snapshot (2026-12-20)
 
 | Item | State |
 | --- | --- |
 | Version | `0.1.0` |
+| Live site | Freebuff Sites production `https://maplestack-k7mqnq.freebuff.site` and preview `https://maplestack-k7mqnq-preview.freebuff.site`; both `published: true` via `sites inspect` |
+| Sites runtime | Cloudflare Worker (`server/worker.ts`) with D1 binding `DB` and static assets binding `ASSETS`; separate D1 database per environment; no Node built-ins or filesystem in the bundle |
+| Phase 4 checks | `npm run typecheck`, `lint`, `format:check`, `build`, `build:worker` and `npm test` (21) passed; `npm run test:e2e` passed 12 tests; local Wrangler + D1 flow passed; live preview and production HTTP/browser checks passed |
+| Phase 4 gaps | No Resend, verified sender or `ADMIN_EMAILS` secrets on the Site, so live email and account/staff flows are unverified; D1 backup/restore, monitoring/uptime and the full manual checklist are not set up; production contact email is still a placeholder |
 | Runtime verified | Node `v24.22.1`, npm `11.19.1` |
 | Typecheck | Passed (`npm run typecheck`) |
 | Production build | Passed (`npm run build`, with separate lazy chunks for ProjectsPage, ResourcesPage, TopListPage, AccountPage, LegalPage and NotFoundPage) |
@@ -23,10 +27,29 @@ Use this guide to export MapleStack or hand it to another coding agent. It recor
 | Saved UI browser checks | Passed at 390 px and 1440 px: empty, partial and full saved lists; guest saves, launch progress reload and sign-in merge; My Stack remove and step links; no horizontal overflow; dark theme; delayed account-state guard passed for signed-in and guest loads |
 | Production CSP smoke check | Passed (`npm start`): header checked directly, including `connect-src 'self' https://api.github.com`; production bundle synced all 32 repos with 0 console errors |
 | Operations scripts | Passed on a temporary database: `npm run backup` wrote a mode-`600` copy safely while another connection held an open write transaction (the uncommitted row was excluded); `npm run backup:check` restored it to a temporary path with `integrity_check: ok`, 0 foreign-key violations and matching counts for all 12 core tables (including `email_outbox`); existing targets, missing files and non-database input returned errors with exit 1 |
-| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Tasks 9–13 are complete on this branch; check `git log --oneline` for the latest commit. Earlier commits include `10a3e4c Import cloud project files` and `9750b53 Initial cloud project`. No push or deploy was made. |
-| CI | `.github/workflows/ci.yml` runs `npm ci`, lint, format check, typecheck, build, 21 API tests, Playwright Chromium browser tests and `npm audit --omit=dev` on pushes and pull requests. The workflow has not been run remotely from this workspace; the same checks passed locally. `package.json` requires Node `>=24`. |
+| Git | Baseline commit `7d45519` records all app files and docs. Phase 1 Tasks 1–5, Phase 2 Tasks 6–8 and Phase 3 Tasks 9–13 were pushed on branch `freebuff/2a7328989e34385600b6092f` at `c9c8415`. The latest local commit records the Phase 4 Sites port and docs (check `git log --oneline`); it has not been pushed. |
+| CI | `.github/workflows/ci.yml` runs `npm ci`, lint, format check, typecheck, build, 21 API tests, Playwright Chromium browser tests and `npm audit --omit=dev` on pushes and pull requests. GitHub Actions run `50556372432` passed for the pushed pre-Phase 4 commit. The Phase 4 commit has not been pushed, so CI has not run on it. `package.json` requires Node `>=24`. |
 | Local database | `data/maplestack.db` (gitignored): migrated with `hidden_at` and no `verified` column or `claims` table; includes `saved_items`, `launch_progress`, `submissions` and `email_outbox` tables on startup; 9 seed servers, 0 users, sessions, auth tokens, votes and voter totals. |
-| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are current through Phase 3 Task 13. |
+| Docs | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, `docs/API.md`, `docs/DEPLOYMENT.md` and `docs/PRODUCTION_PLAN.md` are updated for the Phase 4 Sites port and deployment. |
+
+## Phase 4 Sites deployment (2026-12-20)
+
+**What changed:** the Hono app was made async around a shared `AppDatabase` interface. Node keeps its SQLite adapter and tests; Workers use a D1 adapter, env `ASSETS`, Web Crypto PBKDF2-SHA256 password hashing (replacing `@node-rs/argon2`), SHA-256 session/auth tokens, HMAC-SHA256 voter/IP/email hashes, and a `rate_limits` table shared across isolates. Confirmation/reset emails use the same outbox; Workers run due retries through `ctx.waitUntil` on API requests. `site_settings` stores a generated `APP_SECRET` in D1 when the env secret is absent. The manifest uses `spa: false` so missing assets return `404`; the Worker handles the HTML shell fallback itself.
+
+**Checked:**
+
+- Local checks: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `npm run build:worker` (564.4 KB bundle, no Node imports) and `npm test` (21 tests, 0 failures) passed. `npm run test:e2e` passed 12 Playwright Chromium tests against the Node test server.
+- Local Wrangler + D1 (`http://127.0.0.1:8788`, `APP_ENV=development`): `/api/health` returned `200 {"ok":true}` with `no-store`, CSP, security headers and `X-Request-Id`; `/` and assets had the expected cache headers; missing assets returned `404`; robots/sitemap used the request origin; `/api/toplist` returned 9 seeds and set the voter cookie; registration `201` followed by a confirmation link from the Wrangler email log, confirm `200` and account state; listing create/edit/analytics/vote/redirect/delete worked; origin `403` worked. D1 schema and seeds were created by the Worker without manual setup.
+- Freebuff Sites preview and production deploy receipts succeeded, and `sites inspect` reported `published: true` for both. Live preview checks passed for CSP/HSTS/no-cache, immutable assets, missing-asset `404`, SPA routes, `__Host-` `Secure` voter cookie, origin `403`, robots/sitemap, fonts, public pages at 1440 px and 390 px, and project modal. Production repeated the HTTP and browser checks on `/`, `/resources`, `/toplist`, `/privacy`, `/terms`, `/account` and `/missing-route`: all `200`, no horizontal overflow at 1440 px or 390 px, no failed fonts, and no unexpected console errors. The only console errors were the host-injected Cloudflare beacon blocked by CSP and the expected guest `/api/account/state` `401`.
+
+**Not checked on the deployed Site:** real Resend confirmation/reset delivery, account confirmation/reset/sign-in, listing create/edit/delete, voting, staff hide/restore, submission review, saved/progress sync, password change and account deletion because the Site has no `RESEND_API_KEY`, `EMAIL_FROM` or `ADMIN_EMAILS`. D1 backup/restore and monitoring are not set up. Browser checks covered public pages only and were not a full manual smoke pass.
+
+**Next steps:**
+
+1. Add `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` and optionally `APP_SECRET` in Sites → Secrets for preview and production. `EMAIL_FROM` must use a verified Resend domain.
+2. Register a test account on preview, confirm the email link, test password reset, sign in, add/edit/delete a listing, vote, and repeat staff moderation and account deletion with a second account. Then repeat the critical path on production.
+3. Set up D1 backup/restore and an uptime monitor, replace the placeholder contact address, and record the rollback procedure under a tested commit.
+4. Before a rollback, revert the bad commit, run `npm run build:site`, deploy the manifest to the affected environment, and re-check `/api/health`, the home page, assets and a state-changing request. This procedure has not been exercised; there is no Sites data snapshot or automated D1 backup yet.
 
 ## What was verified in code review
 
@@ -141,6 +164,7 @@ index.html
 vite.config.ts
 tsconfig.json
 tsconfig.server.json
+wrangler.local.jsonc
 .env.example
 .gitignore
 ```
@@ -150,6 +174,9 @@ Leave these out of a normal code export:
 ```text
 node_modules/     # reinstall with npm ci
 dist/             # rebuild with npm run build
+dist-worker/      # rebuild with npm run build:worker
+.wrangler/        # local Wrangler state
+.sites.json       # local Sites IDs and URLs
 data/             # local DB, WAL files, .dev-secret
 .env / .env.*     # real secrets (keep .env.example)
 screenshots/
@@ -179,6 +206,18 @@ The server does not load `.env` files automatically. Export variables or set the
 
 ## Production deployment
 
+### Freebuff Sites (current live host)
+
+- Production URL: `https://maplestack-k7mqnq.freebuff.site`. Preview URL: `https://maplestack-k7mqnq-preview.freebuff.site`. Both environments have separate D1 databases bound as `DB`.
+- Build with `npm run build:site`, then deploy `dist-worker/manifest.json` with Sites (`manifestPath: "dist-worker/manifest.json"`). Deploy preview first, test it, then deploy production. Check the result with `sites inspect`; a successful deploy receipt alone does not prove `published: true`.
+- Add secrets in Sites → Secrets for each environment: `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` (staff access), and optionally `APP_SECRET`. Without the email secrets, public pages work but confirmation/reset emails fail and stay queued for retry. Without `APP_SECRET`, the Worker uses a generated value stored in D1 `site_settings`.
+- The Worker has no Node built-ins, filesystem or long-lived timers. The outbox retries due messages on API requests (not `/api/health`). Rate limits are in D1 and shared across isolates. `GET /api/health` queries D1.
+- Local Worker test: `npm run dev:worker` (config `wrangler.local.jsonc`, `APP_ENV=development`, local D1, email links in the Wrangler log). Do not use the development config for a public deployment.
+- Backup/restore: the `npm run backup` and `npm run backup:check` scripts work on a local Node SQLite file only. No D1 backup or restore drill exists yet.
+- Rollback: revert the bad commit, rebuild with `npm run build:site`, deploy the manifest to the affected environment, and re-check `/api/health`, assets, SPA routes and a state-changing request. This rollback has not been exercised and there is no D1 snapshot yet.
+
+### Node server
+
 1. Set environment variables in the host panel or shell:
    - `APP_SECRET` — random value of at least 32 characters.
    - `APP_BASE_URL` — public `https://` origin, no path, query or hash.
@@ -203,6 +242,8 @@ The server serves the built frontend from `./dist`. Hashed `/assets/*` files get
 Logs are JSON lines. Request lines include method, path (no query string), status, duration and request id (`X-Request-Id`); server errors include stack traces. Tokens, passwords, request bodies and email bodies are not logged. Confirmation and reset emails wait in `email_outbox` and retry with backoff until sent or until the link expires; a restart resumes pending rows.
 
 ## Manual smoke checklist after deployment
+
+Phase 4 live results (2026-12-20): public production and preview checks passed for health, headers, cache behavior, missing-asset `404`, SPA routes, robots/sitemap, fonts, origin `403`, and public pages at 1440 px and 390 px. The Playwright suite passed locally against the Node server. Everything below that needs real email, a signed-in account, staff access, a backup/restore or the full manual pass is still open on the live Site because the required Sites secrets and D1 backup/monitoring are not set up.
 
 - [ ] Run the automated browser smoke suite (`npm run test:e2e`) against the built app first; it uses its own temporary database and fake mailer. Use this checklist for staging-specific checks, real email and production behavior.
 - [ ] `GET /api/health` returns `200 {"ok":true}` with `Cache-Control: no-store` and an `X-Request-Id` header. A hashed `/assets/*` file returns `Cache-Control: public, max-age=31536000, immutable`; `/` and `/toplist` return `no-cache`; `/assets/missing.js` returns `404` with `no-store`. `/robots.txt` and `/sitemap.xml` return `200` `no-cache` with the public origin from `APP_BASE_URL`, and `/robots.txt` disallows `/account` and `/api/`. `/og-image.png` returns `200 image/png`.
@@ -239,12 +280,12 @@ Logs are JSON lines. Request lines include method, path (no query string), statu
 
 ## Known issues and next steps
 
-### 1. Live Resend delivery is unverified
+### 1. Live Resend delivery and Site account flows are unverified
 
-- No real `RESEND_API_KEY` or verified sender was available.
-- Tests use a fake mailer; development prints the full email and link to the API log.
-- Confirmation and reset emails queue in `email_outbox` and retry with backoff (30 s, doubling, 15 min cap) until sent or until the link expires; a restart resumes pending rows. Failed sends log JSON `Email delivery failed; retry scheduled` without tokens, recipients or bodies. Registration returns `201` and resend/forgot routes return generic `202` even when delivery fails.
-- **Next step:** configure a real key and verified sender, register an account, confirm the email arrives, click the link, test password reset, and test a retry by starting with an invalid key and then restarting with a valid key.
+- No real `RESEND_API_KEY`, verified sender or `ADMIN_EMAILS` exists in the workspace or in Sites secrets; the deployed preview and production databases have not received real account flows yet.
+- Tests use a fake mailer; Node development prints the full email and link to the API log. Workers allow missing email env at boot so public pages work, but delivery fails and rows stay in `email_outbox`.
+- Confirmation and reset emails queue in `email_outbox` and retry with backoff (30 s, doubling, 15 min cap) until sent or until the link expires. On Node a restart resumes pending rows; on Workers due rows run on API requests other than `/api/health`, so a pending email can wait for the next API request. Failed sends log JSON `Email delivery failed; retry scheduled` without tokens, recipients or bodies. Registration returns `201` and resend/forgot routes return generic `202` even when delivery fails.
+- **Next step:** add `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` and optionally `APP_SECRET` in Sites → Secrets for preview and production. Register an account on preview, confirm the link, test password reset, sign in, add/edit/delete a listing, vote, review a submission as staff, test saved/progress sync, change the password and delete the account. Then repeat the critical path on production. Test retry by adding an invalid key first and replacing it with a valid key.
 
 ### 2. State-changing requests through a rewriting proxy
 
@@ -254,15 +295,17 @@ Logs are JSON lines. Request lines include method, path (no query string), statu
 ### 3. Remaining test and tooling gaps
 
 - There are no frontend unit tests. `npm test` has 21 API tests, and `npm run test:e2e` has 12 serial Playwright Chromium smoke tests covering the main flows. The browser suite runs Chromium only, with one worker, because it uses one temporary database and one fake mail sink.
-- The GitHub Actions workflow has not been run remotely from this workspace. The local commands match its steps; run it on push or pull request before relying on CI.
+- GitHub Actions run `50556372432` passed for the pushed pre-Phase 4 commit. The Phase 4 Sites changes are committed locally but not pushed, so CI has not run on them. Push and confirm the workflow before relying on CI for the Sites port.
+- Worker-specific checks are local Wrangler plus public HTTP/browser checks on the live Site. Signed-in account, email, staff and voting flows have not been run on the deployed Worker. The Node E2E suite does not cover workerd behavior.
 - Lint uses the TypeScript 6.0 API through the `typescript` npm alias (`@typescript/typescript6`) because typescript-eslint does not support TypeScript 7 yet. `@typescript/native` provides TypeScript 7 for `tsc`. Keep both aliases when updating TypeScript; do not replace the `typescript` alias with TypeScript 7 directly.
 - Earlier Task 11 and Task 12 UI checks were manual browser checks and are recorded above; the automated E2E suite now covers the main user flows, but not every manual check.
 - `npm run preview` serves `dist` without the API. Use `npm start` for a full production check.
 
-### 4. In-memory rate limits
+### 4. Rate limits, Workers and Freebuff Sites limits
 
-- All limits live in `Map` buckets in `server/security.ts`. They reset on restart and are not shared between processes.
-- Run one app process per database. A multi-instance deployment needs a shared store (for example Redis) for rate limits and sessions. Vote/cooldown and IP-limit checks backed by SQLite are separate from these in-memory limits. See [docs/DEPLOYMENT.md](DEPLOYMENT.md).
+- All rate-limit counters live in the `rate_limits` table, keyed by HMAC-hashed IP or email fingerprint derived from `APP_SECRET`. They expire after their time window and are shared by all Node processes or Worker isolates that use the same database.
+- On Node, SQLite still has one writer, so run one app process per database for write capacity. Workers use D1 and are limited by Freebuff Sites quotas: 200k requests per month, 20k per day, 200MB D1 storage, 200k D1 rows written per month and 20k per day (from `sites inspect`; no upgrade is applied).
+- See [docs/DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### 5. Seed changes need a migration
 
