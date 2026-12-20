@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AccountProjectDiscovery } from './AccountProjectDiscovery';
 import { api, ApiError, isAbortError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import {
@@ -240,10 +241,16 @@ export function AccountModeration({
           </h2>
         </div>
         <p className="section-lede">
-          Review suggestions and manage listings. Approved entries are added in
-          the next site update and stay in this record.
+          Review suggestions, GitHub discoveries and listings. Approved
+          suggestions are added in the next site update and stay in this record;
+          GitHub projects you add go live at once.
         </p>
       </div>
+
+      <AccountProjectDiscovery
+        onNotify={onNotify}
+        onAuthFailure={onAuthFailure}
+      />
 
       <article className="moderation-panel">
         <header className="moderation-head">

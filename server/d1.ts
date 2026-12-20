@@ -78,10 +78,10 @@ async function initializeD1(d1: D1Like): Promise<void> {
   // the DDL batch when the schema already exists to avoid extra D1 work.
   const schemaReady = await d1
     .prepare(
-      "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'site_settings' LIMIT 1",
+      "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('site_settings', 'project_candidates')",
     )
-    .first<{ found: number }>();
-  if (!schemaReady) {
+    .first<{ count: number }>();
+  if (Number(schemaReady?.count ?? 0) < 2) {
     const schemaStatements = SCHEMA.split(';')
       .map((statement) => statement.trim())
       .filter(Boolean);

@@ -200,6 +200,49 @@ export interface ModerationSubmission extends AccountSubmission {
   userEmail: string;
 }
 
+export type ProjectCandidateStatus = 'pending' | 'approved' | 'rejected';
+
+export interface DiscoveredProjectCandidate {
+  id: string;
+  repo: string;
+  name: string;
+  category: ProjectCategory;
+  version: string;
+  summary: string;
+  why: string;
+  goodFor: string[];
+  tags: string[];
+  topics: string[];
+  stats: RepoStats;
+  status: ProjectCandidateStatus;
+  discoveredAt: string;
+  reviewedAt: string | null;
+}
+
+export interface DiscoveryScanSummary {
+  at: string;
+  status: 'ok' | 'error';
+  fetched: number;
+  matched: number;
+  added: number;
+  existing: number;
+  error?: string;
+}
+
+export interface ProjectCandidateCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+}
+
+export interface ProjectCandidatesResponse {
+  candidates: DiscoveredProjectCandidate[];
+  counts: ProjectCandidateCounts;
+  scan: DiscoveryScanSummary | null;
+  intervalHours: number;
+  hasToken: boolean;
+}
+
 export interface AccountState {
   user: AuthUser;
   servers: AccountServer[];

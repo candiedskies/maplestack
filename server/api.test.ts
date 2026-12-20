@@ -6,9 +6,25 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { createApp, formatWait } from './app-node.ts';
 import { isAdminEmail, loadConfig, type AppConfig } from './config.ts';
+import {
+  ensureD1Ready,
+  type D1Like,
+  type D1PreparedLike,
+  type D1ResultLike,
+} from './d1.ts';
 import { openDatabase } from './db.ts';
 import type { EmailMessage, Mailer } from './email.ts';
+import {
+  createProjectDiscovery,
+  type DiscoveryOptions,
+} from './github-discovery.ts';
 import type { OutboxOptions } from './outbox.ts';
+import type {
+  DiscoveredProjectCandidate,
+  DiscoveryScanSummary,
+  Project,
+  ProjectCandidatesResponse,
+} from '../src/types.ts';
 
 const SEED_COUNT = 9;
 const SECRET = 'test-app-secret-0123456789abcdefghijklmnopqrstuvwxyz';
@@ -19,6 +35,7 @@ interface TestApp {
     request(input: string, init?: RequestInit): Response | Promise<Response>;
   };
   db: ReturnType<typeof createApp>['db'];
+  discovery: ReturnType<typeof createApp>['discovery'];
   sent: EmailMessage[];
   cleanup: () => void;
 }
@@ -27,6 +44,7 @@ interface SetupOptions {
   mailer?: Mailer;
   staticRoot?: string;
   outbox?: OutboxOptions;
+  discovery?: DiscoveryOptions;
 }
 
 function setupApp(
@@ -41,14 +59,18 @@ function setupApp(
     (async (message) => {
       sent.push(message);
     });
-  const { app, db, outbox } = createApp(config, {
+  const { app, db, outbox, discovery } = createApp(config, {
     mailer,
     staticRoot: options.staticRoot,
     outbox: options.outbox,
+    // Keep tests off the real GitHub API unless a test injects a fake and
+    // explicitly enables automatic scans.
+    discovery: { auto: false, ...options.discovery },
   });
   return {
     app,
     db,
+    discovery,
     sent,
     cleanup: () => {
       outbox.stop();
@@ -3281,6 +3303,562 @@ test('production config and HTTPS cookie/origin protections', async () => {
   }
 });
 
+function githubRepo(
+  overrides: Record<string, unknown> & { full_name: string },
+): Record<string, unknown> {
+  return {
+    name: overrides.full_name.split('/')[1] ?? 'repo',
+    description: '',
+    topics: [],
+    stargazers_count: 5,
+    forks_count: 1,
+    open_issues_count: 0,
+    language: 'TypeScript',
+    license: { spdx_id: 'MIT' },
+    created_at: '2025-01-02T00:00:00Z',
+    pushed_at: '2026-12-01T00:00:00Z',
+    archived: false,
+    fork: false,
+    homepage: 'https://example.com',
+    ...overrides,
+  };
+}
+
+function fakeGitHubFetch(
+  handler: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+): {
+  fetchImpl: typeof fetch;
+  calls: { url: URL; headers: Headers }[];
+} {
+  const calls: { url: URL; headers: Headers }[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : String(input));
+    calls.push({ url, headers: new Headers(init?.headers) });
+    return handler(url, init);
+  }) as typeof fetch;
+  return { fetchImpl, calls };
+}
+
+test('GitHub discovery scans, dedupes and feeds the admin review queue', async () => {
+  const nowMs = Date.parse('2026-12-20T12:00:00.000Z');
+  const items = [
+    githubRepo({
+      full_name: 'acme/maple-wz-tool',
+      description:
+        'A MapleStory WZ archive editor for custom client data and maps.',
+      topics: ['maplestory', 'wz-editor'],
+      stargazers_count: 42,
+      language: 'C#',
+    }),
+    githubRepo({
+      full_name: 'P0nk/Cosmic',
+      description: 'MapleStory v83 server emulator',
+      topics: ['maplestory'],
+    }),
+    githubRepo({
+      full_name: 'forked/MapleStory-Client',
+      description: 'MapleStory v83 client fork',
+      fork: true,
+      topics: ['maplestory'],
+    }),
+    githubRepo({
+      full_name: 'recipes/maple-syrup',
+      description: 'Maple syrup recipes for breakfast.',
+      topics: ['cooking'],
+    }),
+    githubRepo({
+      full_name: 'lists/awesome-maplestory',
+      description: 'A curated list of MapleStory resources and tools.',
+      topics: ['maplestory'],
+    }),
+    githubRepo({
+      full_name: 'org/maple-server',
+      description: 'An open-source v83 MapleStory server emulator.',
+      topics: ['maplestory', 'v83'],
+      stargazers_count: 17,
+    }),
+    githubRepo({
+      full_name: 'org/maple-ai',
+      description: 'An LLM agent for MapleStory server operators.',
+      topics: ['maplestory', 'ai'],
+      stargazers_count: 9,
+    }),
+    githubRepo({
+      full_name: 'bots/MapleStoryAutoLevelUp',
+      description: 'A MapleStory auto leveling bot and trainer.',
+      topics: ['maplestory'],
+      stargazers_count: 500,
+    }),
+  ];
+  const { fetchImpl, calls } = fakeGitHubFetch(
+    () =>
+      new Response(JSON.stringify({ items }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
+  const { app, sent, cleanup } = setupApp(
+    { adminEmails: ['admin@example.com'] },
+    {
+      discovery: {
+        fetchImpl,
+        now: () => nowMs,
+        auto: false,
+        intervalMs: 12 * 60 * 60 * 1000,
+        token: 'gh-test-token',
+      },
+    },
+  );
+  try {
+    const admin = createClient(app, BASE, '198.51.100.200');
+    await registerConfirmed(
+      admin,
+      sent,
+      'admin@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.201',
+    );
+    const owner = createClient(app, BASE, '198.51.100.202');
+    await registerConfirmed(
+      owner,
+      sent,
+      'viewer@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.203',
+    );
+
+    const publicBefore = await createClient(
+      app,
+      BASE,
+      '198.51.100.204',
+    ).request('/api/projects');
+    assert.equal(publicBefore.status, 200);
+    assert.deepEqual(await readJson<{ projects: Project[] }>(publicBefore), {
+      projects: [],
+    });
+    assert.equal(
+      (await owner.request('/api/admin/project-candidates')).status,
+      403,
+    );
+    assert.equal(
+      (
+        await owner.request('/api/admin/project-candidates/scan', {
+          method: 'POST',
+        })
+      ).status,
+      403,
+    );
+
+    const firstScan = await admin.request(
+      '/api/admin/project-candidates/scan',
+      { method: 'POST' },
+    );
+    assert.equal(firstScan.status, 200);
+    const firstScanBody = await readJson<{
+      scan: DiscoveryScanSummary;
+    }>(firstScan);
+    assert.equal(firstScanBody.scan.status, 'ok');
+    assert.equal(firstScanBody.scan.added, 3);
+    assert.equal(firstScanBody.scan.matched, 3);
+    assert.equal(firstScanBody.scan.existing, 1);
+    assert.equal(firstScanBody.scan.fetched, 8);
+    assert.equal(calls.length, 4);
+    assert.ok(
+      calls.every(
+        (call) => call.headers.get('authorization') === 'Bearer gh-test-token',
+      ),
+    );
+    assert.ok(
+      calls.some(
+        (call) => call.url.searchParams.get('q') === 'topic:maplestory',
+      ),
+    );
+    assert.ok(
+      calls.every((call) => call.url.origin === 'https://api.github.com'),
+    );
+
+    const pending = await admin.request(
+      '/api/admin/project-candidates?status=pending',
+    );
+    assert.equal(pending.status, 200);
+    const pendingBody = await readJson<ProjectCandidatesResponse>(pending);
+    assert.equal(pendingBody.candidates.length, 3);
+    assert.deepEqual(pendingBody.counts, {
+      pending: 3,
+      approved: 0,
+      rejected: 0,
+    });
+    assert.equal(pendingBody.intervalHours, 12);
+    assert.equal(pendingBody.hasToken, true);
+    assert.equal(pendingBody.scan?.added, 3);
+    const wz = pendingBody.candidates.find(
+      (candidate) => candidate.repo === 'acme/maple-wz-tool',
+    );
+    assert.ok(wz, 'expected the WZ tool candidate');
+    assert.equal(wz.category, 'Developer tool');
+    assert.equal(wz.version, 'WZ toolkit');
+    assert.equal(wz.stats.stars, 42);
+    assert.equal(wz.stats.language, 'C#');
+    assert.ok(wz.tags.includes('GitHub find'));
+    const serverCandidate = pendingBody.candidates.find(
+      (candidate) => candidate.repo === 'org/maple-server',
+    );
+    assert.equal(serverCandidate?.category, 'Server emulator');
+    assert.equal(serverCandidate?.version, 'v83');
+    const aiCandidate = pendingBody.candidates.find(
+      (candidate) => candidate.repo === 'org/maple-ai',
+    );
+    assert.equal(aiCandidate?.category, 'AI & research');
+
+    const secondScan = await admin.request(
+      '/api/admin/project-candidates/scan',
+      { method: 'POST' },
+    );
+    assert.equal(secondScan.status, 200);
+    const secondBody = await readJson<{ scan: DiscoveryScanSummary }>(
+      secondScan,
+    );
+    assert.equal(secondBody.scan.added, 0);
+    assert.equal(secondBody.scan.existing, 4);
+
+    const approvedRes = await admin.request(
+      `/api/admin/project-candidates/${wz.id}`,
+      { method: 'PATCH', body: { status: 'approved', category: 'Library' } },
+    );
+    assert.equal(approvedRes.status, 200);
+    const approved = await readJson<DiscoveredProjectCandidate>(approvedRes);
+    assert.equal(approved.status, 'approved');
+    assert.equal(approved.category, 'Library');
+    assert.ok(approved.reviewedAt);
+
+    const publicAfter = await createClient(app, BASE, '198.51.100.205').request(
+      '/api/projects',
+    );
+    assert.equal(publicAfter.status, 200);
+    const publicBody = await readJson<{ projects: Project[] }>(publicAfter);
+    assert.equal(publicBody.projects.length, 1);
+    const live = publicBody.projects[0];
+    assert.ok(live, 'expected one approved discovered project');
+    assert.equal(live.repo, 'acme/maple-wz-tool');
+    assert.equal(live.category, 'Library');
+    assert.equal(live.owner, 'acme');
+    assert.equal(live.stats.stars, 42);
+    assert.equal(live.stats.homepage, 'https://example.com/');
+    assert.ok(live.goodFor.length > 0);
+
+    const savedApproved = await owner.request(
+      '/api/account/saved/project/acme%2Fmaple-wz-tool',
+      { method: 'PUT' },
+    );
+    assert.equal(savedApproved.status, 200);
+    assert.deepEqual(
+      (await readJson<AccountStateShape>(savedApproved)).saved.projects,
+      ['acme/maple-wz-tool'],
+    );
+    const savedPending = await owner.request(
+      '/api/account/saved/project/org%2Fmaple-server',
+      { method: 'PUT' },
+    );
+    assert.equal(savedPending.status, 400);
+
+    const merge = await owner.request('/api/account/merge', {
+      method: 'POST',
+      body: {
+        projects: ['ACME/MAPLE-WZ-TOOL', 'org/maple-server'],
+        resources: [],
+        progress: [],
+      },
+    });
+    assert.equal(merge.status, 200);
+    assert.deepEqual(
+      (await readJson<AccountStateShape>(merge)).saved.projects,
+      ['acme/maple-wz-tool'],
+    );
+
+    const duplicateSubmission = await owner.request(
+      '/api/account/submissions',
+      {
+        method: 'POST',
+        body: {
+          kind: 'project',
+          name: 'WZ Tool',
+          repo: 'https://github.com/acme/maple-wz-tool',
+          category: 'Developer tool',
+          summary:
+            'A useful MapleStory WZ archive editor for custom client data.',
+        },
+      },
+    );
+    assert.equal(duplicateSubmission.status, 409);
+    assert.match(
+      (await readJson<{ error: string }>(duplicateSubmission)).error,
+      /already in the catalog/,
+    );
+
+    assert.ok(serverCandidate, 'expected the server candidate');
+    const rejected = await admin.request(
+      `/api/admin/project-candidates/${serverCandidate.id}`,
+      { method: 'PATCH', body: { status: 'rejected' } },
+    );
+    assert.equal(rejected.status, 200);
+    const allBody = await readJson<ProjectCandidatesResponse>(
+      await admin.request('/api/admin/project-candidates'),
+    );
+    assert.deepEqual(allBody.counts, {
+      pending: 1,
+      approved: 1,
+      rejected: 1,
+    });
+
+    const removed = await admin.request(
+      `/api/admin/project-candidates/${wz.id}`,
+      { method: 'PATCH', body: { status: 'rejected' } },
+    );
+    assert.equal(removed.status, 200);
+    const publicEmpty = await readJson<{ projects: Project[] }>(
+      await createClient(app, BASE, '198.51.100.206').request('/api/projects'),
+    );
+    assert.deepEqual(publicEmpty.projects, []);
+    assert.deepEqual(
+      (
+        await readJson<AccountStateShape>(
+          await owner.request('/api/account/state'),
+        )
+      ).saved.projects,
+      [],
+    );
+    assert.equal(
+      (
+        await owner.request('/api/account/saved/project/acme%2Fmaple-wz-tool', {
+          method: 'PUT',
+        })
+      ).status,
+      400,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test('GitHub discovery kicks automatically when due and reports errors', async () => {
+  let nowMs = Date.parse('2026-12-20T00:00:00.000Z');
+  const intervalMs = 12 * 60 * 60 * 1000;
+  let mode: 'ok' | 'error' = 'ok';
+  let round = 0;
+  const { fetchImpl, calls } = fakeGitHubFetch((url) => {
+    if (mode === 'error') {
+      return new Response('{}', {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    round += 1;
+    const items =
+      url.searchParams.get('q') === 'topic:maplestory'
+        ? [
+            githubRepo({
+              full_name: 'new/maple-wz-lib',
+              description: 'A MapleStory WZ parsing library for server tools.',
+              topics: ['maplestory', 'library'],
+              stargazers_count: 3,
+            }),
+            ...(round > 4
+              ? [
+                  githubRepo({
+                    full_name: 'new/maple-helper',
+                    description:
+                      'A helper launcher for MapleStory v83 clients.',
+                    topics: ['maplestory', 'client'],
+                  }),
+                ]
+              : []),
+          ]
+        : [];
+    return new Response(JSON.stringify({ items }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+  const background: Promise<unknown>[] = [];
+  const { db, discovery, cleanup } = setupApp(
+    {},
+    {
+      discovery: {
+        fetchImpl,
+        now: () => nowMs,
+        auto: true,
+        intervalMs,
+        onBackground: (promise) => {
+          background.push(promise);
+        },
+      },
+    },
+  );
+  try {
+    assert.equal(discovery.auto, true);
+    discovery.kick();
+    const firstTask = background.shift();
+    assert.ok(firstTask, 'expected a background discovery scan');
+    const first = (await firstTask) as DiscoveryScanSummary | null;
+    assert.ok(first);
+    assert.equal(first.status, 'ok');
+    assert.equal(first.added, 1);
+    assert.equal(calls.length, 4);
+
+    discovery.kick();
+    assert.equal(background.length, 0);
+    assert.equal(calls.length, 4);
+    assert.equal(await discovery.runIfDue(), null);
+    assert.equal(calls.length, 4);
+
+    nowMs += intervalMs - 1;
+    assert.equal(await discovery.runIfDue(), null);
+    assert.equal(calls.length, 4);
+
+    nowMs += 1;
+    mode = 'error';
+    discovery.kick();
+    const failedTask = background.shift();
+    assert.ok(failedTask, 'expected the due scan to run');
+    const failed = (await failedTask) as DiscoveryScanSummary | null;
+    assert.ok(failed);
+    assert.equal(failed.status, 'error');
+    assert.match(failed.error ?? '', /rate limit/i);
+    assert.equal(calls.length, 8);
+    const lastScan = await discovery.getLastScan();
+    assert.equal(lastScan?.status, 'error');
+    assert.match(lastScan?.error ?? '', /rate limit/i);
+    const lock = db
+      .prepare("SELECT value FROM site_settings WHERE key = 'discovery_lock'")
+      .get() as { value: string };
+    assert.equal(Number(lock.value), 0);
+
+    nowMs += intervalMs;
+    mode = 'ok';
+    const next = await discovery.runIfDue();
+    assert.ok(next);
+    assert.equal(next.status, 'ok');
+    assert.equal(next.added, 1);
+
+    // Fresh instances sharing a throttleKey (like Worker requests in one
+    // isolate) skip repeated background kicks within the throttle window.
+    const throttleKey = {};
+    const throttledBackground: Promise<unknown>[] = [];
+    const workerA = createProjectDiscovery(db, {
+      fetchImpl,
+      now: () => nowMs,
+      auto: true,
+      intervalMs,
+      throttleKey,
+      onBackground: (promise) => {
+        throttledBackground.push(promise);
+      },
+    });
+    const workerB = createProjectDiscovery(db, {
+      fetchImpl,
+      now: () => nowMs,
+      auto: true,
+      intervalMs,
+      throttleKey,
+      onBackground: (promise) => {
+        throttledBackground.push(promise);
+      },
+    });
+    workerA.kick();
+    assert.equal(throttledBackground.length, 1);
+    await throttledBackground.shift();
+    workerB.kick();
+    assert.equal(throttledBackground.length, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('manual GitHub scan returns 502 on rate limit and releases the lock', async () => {
+  const { fetchImpl } = fakeGitHubFetch(
+    () =>
+      new Response('{}', {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
+  const { app, sent, cleanup } = setupApp(
+    { adminEmails: ['admin@example.com'] },
+    { discovery: { fetchImpl, auto: false } },
+  );
+  try {
+    const admin = createClient(app, BASE, '198.51.100.220');
+    await registerConfirmed(
+      admin,
+      sent,
+      'admin@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.221',
+    );
+    const failed = await admin.request('/api/admin/project-candidates/scan', {
+      method: 'POST',
+    });
+    assert.equal(failed.status, 502);
+    const failedBody = await readJson<{
+      error: string;
+      scan: DiscoveryScanSummary;
+    }>(failed);
+    assert.match(failedBody.error, /rate limit/i);
+    assert.equal(failedBody.scan.status, 'error');
+    const state = await readJson<ProjectCandidatesResponse>(
+      await admin.request('/api/admin/project-candidates'),
+    );
+    assert.equal(state.scan?.status, 'error');
+    assert.equal(state.candidates.length, 0);
+    assert.equal(state.hasToken, false);
+    assert.equal(
+      (await admin.request('/api/admin/project-candidates?status=bogus'))
+        .status,
+      400,
+    );
+    const second = await admin.request('/api/admin/project-candidates/scan', {
+      method: 'POST',
+    });
+    assert.equal(second.status, 502);
+  } finally {
+    cleanup();
+  }
+});
+
+test('D1 bootstrap adds the discovery table to an existing database', async () => {
+  const executed: string[] = [];
+  const d1: D1Like = {
+    prepare(sql: string): D1PreparedLike {
+      return {
+        bind() {
+          return this;
+        },
+        async first<T>() {
+          if (sql.includes('sqlite_master')) return { count: 1 } as T;
+          if (sql.includes('FROM servers')) return { found: 1 } as T;
+          return null;
+        },
+        async all<T>() {
+          return { results: [] as T[] };
+        },
+        async run() {
+          return { meta: { changes: 1 } } as D1ResultLike;
+        },
+      };
+    },
+    async batch(statements: D1PreparedLike[]) {
+      executed.push(...statements.map(() => 'schema'));
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    },
+    async exec(sql: string) {
+      executed.push(sql);
+    },
+  };
+  await ensureD1Ready(d1);
+  const schemaCount = executed.filter((entry) => entry === 'schema').length;
+  assert.ok(schemaCount > 10, 'expected the schema batch to run');
+});
+
 function makeConfig(
   databasePath: string,
   overrides: Partial<AppConfig> = {},
@@ -3302,6 +3880,7 @@ function makeConfig(
     emailFrom: 'MapleStack <noreply@maplestack.test>',
     appBaseUrl: 'http://localhost:3000',
     adminEmails: [],
+    githubToken: '',
     ...overrides,
   };
 }

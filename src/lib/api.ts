@@ -4,7 +4,12 @@ import type {
   AccountSubmission,
   AnalyticsResponse,
   AuthUser,
+  DiscoveredProjectCandidate,
+  DiscoveryScanSummary,
   ModerationSubmission,
+  Project,
+  ProjectCandidateStatus,
+  ProjectCandidatesResponse,
   PublicServer,
   SavedKind,
   ServerDraft,
@@ -130,6 +135,12 @@ function encodeId(id: string): string {
 }
 
 export const api = {
+  getProjects(
+    options: ApiRequestOptions = {},
+  ): Promise<{ projects: Project[] }> {
+    return request<{ projects: Project[] }>('/api/projects', {}, options);
+  },
+
   getToplist(options: ApiRequestOptions = {}): Promise<ToplistResponse> {
     return request<ToplistResponse>('/api/toplist', {}, options);
   },
@@ -273,6 +284,38 @@ export const api = {
   ): Promise<ModerationSubmission> {
     return request<ModerationSubmission>(
       `/api/admin/submissions/${encodeId(id)}`,
+      { method: 'PATCH', body: jsonBody(input) },
+    );
+  },
+
+  getAdminProjectCandidates(
+    status?: ProjectCandidateStatus,
+    options: ApiRequestOptions = {},
+  ): Promise<ProjectCandidatesResponse> {
+    const query = status ? `?status=${encodeId(status)}` : '';
+    return request<ProjectCandidatesResponse>(
+      `/api/admin/project-candidates${query}`,
+      {},
+      options,
+    );
+  },
+
+  scanProjectCandidates(): Promise<{ scan: DiscoveryScanSummary }> {
+    return request<{ scan: DiscoveryScanSummary }>(
+      '/api/admin/project-candidates/scan',
+      { method: 'POST' },
+    );
+  },
+
+  reviewProjectCandidate(
+    id: string,
+    input: {
+      status: 'approved' | 'rejected';
+      category?: DiscoveredProjectCandidate['category'];
+    },
+  ): Promise<DiscoveredProjectCandidate> {
+    return request<DiscoveredProjectCandidate>(
+      `/api/admin/project-candidates/${encodeId(id)}`,
       { method: 'PATCH', body: jsonBody(input) },
     );
   },

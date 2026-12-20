@@ -36,6 +36,15 @@ import {
 } from './db-shared.ts';
 import { createSecurity, type RateLimitResult } from './security.ts';
 import {
+  createProjectDiscovery,
+  DiscoveryBusyError,
+  rowToDiscoveredProject,
+  rowToProjectCandidate,
+  type DiscoveryOptions,
+  type ProjectCandidateRow,
+  type ProjectDiscovery,
+} from './github-discovery.ts';
+import {
   changePasswordSchema,
   confirmEmailSchema,
   deleteAccountSchema,
@@ -45,6 +54,7 @@ import {
   mergeAccountSchema,
   registerSchema,
   resetPasswordSchema,
+  reviewProjectCandidateSchema,
   reviewSubmissionSchema,
   submissionSchema,
   visibilitySchema,
@@ -80,6 +90,7 @@ const RESET_TOKEN_TTL_MS = HOUR_MS;
 export interface CreateAppOptions {
   mailer?: Mailer;
   outbox?: OutboxOptions;
+  discovery?: DiscoveryOptions;
   assetFetcher?: AssetFetcher;
   registerFrontend?: (app: Hono<AppEnv>, config: AppConfig) => void;
   onBackground?: (promise: Promise<unknown>) => void;
@@ -120,10 +131,6 @@ interface ModerationSubmissionRow extends SubmissionRow {
   user_email: string;
 }
 
-const PROJECT_KEYS = new Set(PROJECTS.map((project) => project.repo));
-const PROJECT_KEYS_LOWER = new Set(
-  PROJECTS.map((project) => project.repo.toLowerCase()),
-);
 const RESOURCE_KEYS = new Set(RESOURCES.map((resource) => resource.id));
 const RESOURCE_URL_KEYS = new Set(
   RESOURCES.map((resource) => normalizeResourceUrl(resource.url)?.key).filter(
@@ -256,6 +263,7 @@ export function createAppWithDatabase(
 ): {
   app: Hono<AppEnv>;
   outbox: Outbox;
+  discovery: ProjectDiscovery;
 } {
   const security = createSecurity(config, db);
   const sendEmail = options.mailer ?? createMailer(config);
@@ -505,10 +513,19 @@ export function createAppWithDatabase(
     onBackground: options.onBackground,
   });
 
-  if (options.kickOnRequest) {
+  const discovery = createProjectDiscovery(db, {
+    ...options.discovery,
+    auto: options.discovery?.auto ?? config.isProduction,
+    token: options.discovery?.token ?? config.githubToken,
+    onBackground: options.discovery?.onBackground ?? options.onBackground,
+  });
+
+  if (options.kickOnRequest || discovery.auto) {
     app.use('/api/*', async (c, next) => {
       await next();
-      if (c.req.path !== '/api/health') outbox.kick();
+      if (c.req.path === '/api/health') return;
+      if (options.kickOnRequest) outbox.kick();
+      discovery.kick();
     });
   }
 
@@ -563,6 +580,32 @@ export function createAppWithDatabase(
     return db.get<ServerRow>('SELECT * FROM servers WHERE id = ?', id);
   }
 
+  async function loadProjectKeyMap(): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    for (const project of PROJECTS) {
+      map.set(project.repo.toLowerCase(), project.repo);
+    }
+    const rows = await db.all<{ repo: string }>(
+      "SELECT repo FROM project_candidates WHERE status = 'approved'",
+    );
+    for (const row of rows) {
+      const key = row.repo.toLowerCase();
+      if (!map.has(key)) map.set(key, row.repo);
+    }
+    return map;
+  }
+
+  async function resolveSavedItemKey(
+    kind: string,
+    id: string,
+  ): Promise<string | null> {
+    if (kind === 'project') {
+      const projectMap = await loadProjectKeyMap();
+      return projectMap.get(id.toLowerCase()) ?? null;
+    }
+    return RESOURCE_KEYS.has(id) ? id : null;
+  }
+
   /* ---------------------------------------------------------------- */
   /* Health and public top list                                       */
   /* ---------------------------------------------------------------- */
@@ -579,6 +622,13 @@ export function createAppWithDatabase(
       });
       return c.json({ ok: false }, 503);
     }
+  });
+
+  app.get('/api/projects', async (c) => {
+    const rows = await db.all<ProjectCandidateRow>(
+      "SELECT * FROM project_candidates WHERE status = 'approved' ORDER BY reviewed_at DESC, discovered_at DESC",
+    );
+    return c.json({ projects: rows.map(rowToDiscoveredProject) });
   });
 
   app.get('/api/toplist', async (c) => {
@@ -1379,9 +1429,14 @@ export function createAppWithDatabase(
       'SELECT kind, item_key FROM saved_items WHERE user_id = ? ORDER BY created_at ASC, rowid ASC',
       user.id,
     );
-    const projects = savedRows
-      .filter((row) => row.kind === 'project' && PROJECT_KEYS.has(row.item_key))
-      .map((row) => row.item_key);
+    let projectMap: Map<string, string> | null = null;
+    const projects: string[] = [];
+    for (const row of savedRows) {
+      if (row.kind !== 'project') continue;
+      projectMap ??= await loadProjectKeyMap();
+      const canonical = projectMap.get(row.item_key.toLowerCase());
+      if (canonical && !projects.includes(canonical)) projects.push(canonical);
+    }
     const resources = savedRows
       .filter(
         (row) => row.kind === 'resource' && RESOURCE_KEYS.has(row.item_key),
@@ -1529,7 +1584,14 @@ export function createAppWithDatabase(
     const body = await readJson(c, mergeAccountSchema);
     if (!body.ok) return body.response;
     const now = Date.now();
-    const projects = body.data.projects.filter((key) => PROJECT_KEYS.has(key));
+    const projectMap = await loadProjectKeyMap();
+    const projects = [
+      ...new Set(
+        body.data.projects
+          .map((key) => projectMap.get(key.toLowerCase()))
+          .filter((key): key is string => Boolean(key)),
+      ),
+    ];
     const resources = body.data.resources.filter((key) =>
       RESOURCE_KEYS.has(key),
     );
@@ -1609,7 +1671,8 @@ export function createAppWithDatabase(
           400,
         );
       }
-      if (PROJECT_KEYS_LOWER.has(normalized.key)) {
+      const projectMap = await loadProjectKeyMap();
+      if (projectMap.has(normalized.key)) {
         return c.json(
           { error: 'This project is already in the catalog.' },
           409,
@@ -1715,17 +1778,18 @@ export function createAppWithDatabase(
     if (kind !== 'project' && kind !== 'resource') {
       return c.json({ error: 'Choose project or resource.' }, 400);
     }
-    const id = decodeRouteParam(c.req.param('id'));
-    const valid =
-      kind === 'project' ? PROJECT_KEYS.has(id) : RESOURCE_KEYS.has(id);
-    if (!valid) {
+    const itemKey = await resolveSavedItemKey(
+      kind,
+      decodeRouteParam(c.req.param('id')),
+    );
+    if (!itemKey) {
       return c.json({ error: 'Unknown saved item.' }, 400);
     }
     await db.run(
       'INSERT OR IGNORE INTO saved_items (user_id, kind, item_key, created_at) VALUES (?, ?, ?, ?)',
       user.id,
       kind,
-      id,
+      itemKey,
       Date.now(),
     );
     return c.json(await accountState(user));
@@ -1737,17 +1801,18 @@ export function createAppWithDatabase(
     if (kind !== 'project' && kind !== 'resource') {
       return c.json({ error: 'Choose project or resource.' }, 400);
     }
-    const id = decodeRouteParam(c.req.param('id'));
-    const valid =
-      kind === 'project' ? PROJECT_KEYS.has(id) : RESOURCE_KEYS.has(id);
-    if (!valid) {
+    const itemKey = await resolveSavedItemKey(
+      kind,
+      decodeRouteParam(c.req.param('id')),
+    );
+    if (!itemKey) {
       return c.json({ error: 'Unknown saved item.' }, 400);
     }
     const existing = await db.get<{ found: number }>(
       'SELECT 1 AS found FROM saved_items WHERE user_id = ? AND kind = ? AND item_key = ?',
       user.id,
       kind,
-      id,
+      itemKey,
     );
     if (!existing) {
       return c.json({ error: 'That item is not saved.' }, 404);
@@ -1756,7 +1821,7 @@ export function createAppWithDatabase(
       'DELETE FROM saved_items WHERE user_id = ? AND kind = ? AND item_key = ?',
       user.id,
       kind,
-      id,
+      itemKey,
     );
     return c.json(await accountState(user));
   });
@@ -1981,6 +2046,113 @@ export function createAppWithDatabase(
     return c.json(rowToModerationSubmission(row));
   });
 
+  admin.get('/project-candidates', async (c) => {
+    const status = c.req.query('status');
+    if (
+      status !== undefined &&
+      status !== 'pending' &&
+      status !== 'approved' &&
+      status !== 'rejected'
+    ) {
+      return c.json({ error: 'Choose pending, approved or rejected.' }, 400);
+    }
+    const countRows = await db.all<{ status: string; count: number }>(
+      'SELECT status, COUNT(*) AS count FROM project_candidates GROUP BY status',
+    );
+    const counts = { pending: 0, approved: 0, rejected: 0 };
+    for (const row of countRows) {
+      if (
+        row.status === 'pending' ||
+        row.status === 'approved' ||
+        row.status === 'rejected'
+      ) {
+        counts[row.status] = Number(row.count);
+      }
+    }
+    const rows = status
+      ? await db.all<ProjectCandidateRow>(
+          'SELECT * FROM project_candidates WHERE status = ? ORDER BY discovered_at DESC, id DESC',
+          status,
+        )
+      : await db.all<ProjectCandidateRow>(
+          'SELECT * FROM project_candidates ORDER BY discovered_at DESC, id DESC',
+        );
+    const scan = await discovery.getLastScan();
+    return c.json({
+      candidates: rows.map(rowToProjectCandidate),
+      counts,
+      scan,
+      intervalHours: Math.max(1, Math.round(discovery.intervalMs / HOUR_MS)),
+      hasToken: discovery.hasToken,
+    });
+  });
+
+  admin.post('/project-candidates/scan', async (c) => {
+    const user = c.get('user');
+    const limit = await security.rateLimit(
+      `discovery-scan:${user.id}`,
+      6,
+      HOUR_MS,
+    );
+    if (!limit.allowed) {
+      return rateLimited(c, limit, 'Too many GitHub scans.');
+    }
+    let scan;
+    try {
+      scan = await discovery.scanNow();
+    } catch (error) {
+      if (error instanceof DiscoveryBusyError) {
+        return c.json({ error: error.message }, 409);
+      }
+      throw error;
+    }
+    if (scan.status === 'error') {
+      return c.json(
+        { error: scan.error ?? 'GitHub scan failed. Try again later.', scan },
+        502,
+      );
+    }
+    return c.json({ scan });
+  });
+
+  admin.patch('/project-candidates/:id', async (c) => {
+    const id = c.req.param('id');
+    const existing = await db.get<ProjectCandidateRow>(
+      'SELECT * FROM project_candidates WHERE id = ?',
+      id,
+    );
+    if (!existing) return c.json({ error: 'GitHub discovery not found.' }, 404);
+    const body = await readJson(c, reviewProjectCandidateSchema);
+    if (!body.ok) return body.response;
+    if (body.data.status === 'approved') {
+      const curated = PROJECTS.some(
+        (project) => project.repo.toLowerCase() === existing.repo_key,
+      );
+      if (curated) {
+        return c.json(
+          { error: 'This project is already in the catalog.' },
+          409,
+        );
+      }
+    }
+    const now = Date.now();
+    const category = body.data.category ?? existing.category;
+    await db.run(
+      'UPDATE project_candidates SET status = ?, category = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?',
+      body.data.status,
+      category,
+      now,
+      c.get('user').id,
+      id,
+    );
+    const updated = await db.get<ProjectCandidateRow>(
+      'SELECT * FROM project_candidates WHERE id = ?',
+      id,
+    );
+    if (!updated) throw new Error('GitHub discovery was not updated.');
+    return c.json(rowToProjectCandidate(updated));
+  });
+
   admin.get('/servers', async (c) => {
     const rows = await db.all<ServerRow>(
       'SELECT * FROM servers ORDER BY sort_order ASC, created_at ASC',
@@ -2056,5 +2228,5 @@ export function createAppWithDatabase(
   });
 
   if (options.kickOnStart !== false) outbox.kick();
-  return { app, outbox };
+  return { app, outbox, discovery };
 }

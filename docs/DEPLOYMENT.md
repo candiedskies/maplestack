@@ -6,13 +6,14 @@ Operations notes for MapleStack. Environment variables are listed in [README.md]
 
 MapleStack is published on Freebuff Sites:
 
-- Production: `https://maplestack-k7mqnq.freebuff.site` (`published: true`)
+- Production: `https://maplestack.freebuff.site` (`published: true`; the old `maplestack-k7mqnq.freebuff.site` redirects there)
 - Preview: `https://maplestack-k7mqnq-preview.freebuff.site` (`published: true`)
 
 Each environment has its own D1 database bound as `DB`. The Worker entrypoint is `server/worker.ts`; it uses `env.DB` for data and `env.ASSETS` for static files. Build with `npm run build:site` and deploy the manifest at `dist-worker/manifest.json`. The manifest sets `spa: false` because the Worker does its own SPA fallback, so missing assets return `404` instead of the HTML shell.
 
-- **Tables and seed:** the Worker creates the schema and seeds the 9 starter servers on the first request. The D1 adapter checks `sqlite_master` for `site_settings` and skips the DDL batch on later cold isolates; it checks for seed rows only when needed.
-- **Secrets:** add `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` and optionally `APP_SECRET` in Sites → Secrets. Without the email secrets, public pages work but confirmation/reset delivery fails and rows stay in `email_outbox` for retry. Without `APP_SECRET`, the Worker stores one generated value in D1 `site_settings` (`app_secret`) and reuses it across isolates.
+- **Tables and seed:** the Worker creates the schema and seeds the 9 starter servers on the first request. The D1 adapter checks `sqlite_master` for `site_settings` and `project_candidates` and skips the DDL batch on later cold isolates; it checks for seed rows only when needed.
+- **Secrets:** add `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` and optionally `APP_SECRET` and `GITHUB_TOKEN` in Sites → Secrets. Production has the email and admin secrets and passed live flows with disposable accounts; preview still needs them. Without the email secrets, public pages work but confirmation/reset delivery fails and rows stay in `email_outbox` for retry. Without `APP_SECRET`, the Worker stores one generated value in D1 `site_settings` (`app_secret`) and reuses it across isolates. `GITHUB_TOKEN` is optional and raises the GitHub search limit for project discovery; without it the scan uses the public 10 requests/minute limit. An unused `MAINTENANCE_TOKEN` secret in production can be deleted in the Sites UI.
+- **GitHub discovery:** production Workers run automatic scans when due (every 12 hours) in the background of API requests other than `/api/health`, guarded by a 10-minute lease in `site_settings`. A site with no API traffic does not scan until the next request or a manual **Scan GitHub now** in Account → Moderation. Approved discoveries go live on the Projects page at once.
 - **Rate limits:** counters are stored in the `rate_limits` table and shared by all isolates that use the same D1 database. Local Wrangler uses `APP_ENV=development` (development cookies, log mailer, no `Secure` prefix); deployed preview and production use production cookies, HSTS and the real mailer.
 - **Email retries:** the Worker outbox has no timers. Due messages are sent in `ctx.waitUntil` on API requests other than `/api/health`. A pending email can wait until the next API request.
 - **Backups:** `npm run backup` and `npm run backup:check` work on a Node SQLite file only. They do not reach the Sites D1 databases; a D1 backup and restore drill is not set up yet.

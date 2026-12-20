@@ -46,6 +46,7 @@ Tag behavior: `POST /api/servers` and `PATCH /api/account/servers/:id` trim tags
 | `POST /api/account/submissions` | 10 / hour / IP; 10 / hour / account |
 | `POST /api/account/password` | 20 / 15 min / IP; 5 / 15 min / account |
 | `DELETE /api/account` | 20 / 15 min / IP; 5 / 15 min / account |
+| `POST /api/admin/project-candidates/scan` | 6 / hour / account |
 
 The `429` error message includes a wait such as `Try again in 24h.` or `Try again in 15m.`.
 
@@ -57,6 +58,10 @@ Runs a cheap database query (`SELECT 1` on SQLite or D1).
 
 - Healthy: `200 { "ok": true }`.
 - Database query fails: `503 { "ok": false }`. The reply has no error detail or file path; the server log records the error.
+
+### `GET /api/projects`
+
+Public, no auth. Returns `{ "projects": Project[] }` for GitHub discoveries staff approved, newest review first. Curated projects in `src/data/projects.ts` are not repeated here; the frontend merges both lists and drops any duplicate repository. Each project has the same fields as the curated catalog: `repo`, `name`, `category`, `version`, `summary`, `why`, `goodFor`, `tags`, `id`, `owner` and `stats` (`stars`, `forks`, `issues`, `language`, `license`, `createdAt`, `pushedAt`, `archived`, `homepage`). The snapshot comes from the scan; users can still refresh stats in the browser with GitHub sync. Rejected or pending discoveries are not included.
 
 ### `GET /api/toplist`
 
@@ -290,7 +295,7 @@ Returns the signed-in user's account state:
 ```
 
 - `servers`: listings where `owner_user_id` is the current user, including hidden listings, sorted by `sort_order` then newest first. Each server has all public fields plus `hidden: boolean`. Hidden listings have `hidden: true`.
-- `saved.projects`: saved project keys (`project.repo`, for example `P0nk/Cosmic`) that exist in `PROJECTS`, in save order.
+- `saved.projects`: saved project keys (`project.repo`, for example `P0nk/Cosmic`) that exist in `PROJECTS` or are approved GitHub discoveries, in save order. Keys that are no longer in the catalog are left out.
 - `saved.resources`: saved resource ids that exist in `RESOURCES`, in save order.
 - `progress`: completed launch step ids from `LAUNCH_STEPS`, in launch-step order.
 - `submissions`: the current user's own project and resource suggestions in every status, newest first. Each item has `id`, `kind`, `targetKey`, `payload`, `status`, `staffNote`, `createdAt` and `reviewedAt`. For projects, `targetKey` is the lowercase `owner/name`; for resources, it is the normalized lowercase URL. `payload` holds the normalized fields and optional notes. `staffNote` and `reviewedAt` stay `null` until staff review the suggestion.
@@ -358,7 +363,7 @@ Behavior and errors:
 - Rate limit: 10 / hour / IP and 10 / hour / account.
 - Returns `201` with the created suggestion object (`id`, `kind`, `targetKey`, `payload`, `status`, `staffNote`, `createdAt`, `reviewedAt`). New suggestions start as `pending` with `staffNote` and `reviewedAt` set to `null`.
 - `400` for invalid fields, categories, GitHub repositories or resource URLs.
-- `409 { "error": "This project is already in the catalog." }` or `This resource is already in the catalog.` when the target already exists in `PROJECTS` or `RESOURCES`.
+- `409 { "error": "This project is already in the catalog." }` or `This resource is already in the catalog.` when the target already exists in `PROJECTS`, among approved GitHub discoveries, or in `RESOURCES`.
 - `409` when an open `pending` suggestion for the same kind and target already exists. Rejected or approved suggestions do not block a later suggestion.
 - `409` when the account already has 10 pending suggestions: `You already have 10 suggestions waiting for review.`
 - Anonymous requests return `401`. Suggestions from other accounts are never included in `GET /api/account/state`.
@@ -495,6 +500,64 @@ Body: `{ "status": "approved" | "rejected", "staffNote": "Optional note." }`.
 - `200`: sets `status`, `staff_note` (or `NULL` when omitted or empty), `reviewed_at` and `reviewed_by`, and returns the updated suggestion with `userEmail`. Approved and rejected suggestions stay in the moderation record; they are not added to `src/data/` automatically.
 - The owner sees the updated `status`, `staffNote` and `reviewedAt` in `GET /api/account/state`. Other non-staff accounts cannot read the suggestion.
 
+### `GET /api/admin/project-candidates?status=pending|approved|rejected`
+
+Lists GitHub discovery candidates for staff review. The `status` query is optional; omit it to list all statuses. An invalid status returns `400 { "error": "Choose pending, approved or rejected." }`.
+
+Success `200`:
+
+```json
+{
+  "candidates": [
+    {
+      "id": "a1b2c3d4e5f60718293a4b5c",
+      "repo": "acme/maple-wz-tool",
+      "name": "Maple Wz Tool",
+      "category": "Developer tool",
+      "version": "WZ toolkit",
+      "summary": "A MapleStory WZ archive editor for custom client data.",
+      "why": "Found on GitHub on 2026-12-20. Main language: C#. 42 stars at discovery. Check the repository and its license before using its code.",
+      "goodFor": ["Exploring a developer tool from the MapleStory community"],
+      "tags": ["GitHub find", "C#"],
+      "topics": ["maplestory", "wz-editor"],
+      "stats": { "stars": 42, "forks": 1, "issues": 0, "language": "C#", "license": "MIT", "createdAt": "...", "pushedAt": "...", "archived": false, "homepage": "https://example.com/" },
+      "status": "pending",
+      "discoveredAt": "2026-12-20T12:00:00.000Z",
+      "reviewedAt": null
+    }
+  ],
+  "counts": { "pending": 1, "approved": 0, "rejected": 0 },
+  "scan": { "at": "2026-12-20T12:00:00.000Z", "status": "ok", "fetched": 7, "matched": 3, "added": 3, "existing": 1 },
+  "intervalHours": 12,
+  "hasToken": false
+}
+```
+
+- `scan` is the last finished scan summary, or `null` before the first scan. `status` is `ok` or `error`; an error summary has an `error` message.
+- `hasToken` reports whether `GITHUB_TOKEN` is configured (the value is never returned).
+- `intervalHours` is the automatic scan interval (default 12 hours).
+- Rows are ordered newest discovery first.
+
+### `POST /api/admin/project-candidates/scan`
+
+Starts a GitHub discovery scan immediately and waits for it to finish.
+
+- Rate limit: 6 / hour / account.
+- `409 { "error": "A GitHub scan is already running. Try again in a minute." }` when another scan holds the lease.
+- `502` with `{ "error": "...", "scan": {...} }` when every GitHub query failed, for example a rate limit or network error. The failed summary is stored as the last scan.
+- Success `200 { "scan": {...} }`. The scan searches GitHub repository topics and names/descriptions, skips forks, curated projects, known candidates, blocked list-style repositories, gameplay-automation/cheat repositories and irrelevant results, and stores up to 24 new candidates as `pending`. Existing candidates are counted in `existing` and never re-queued.
+- Without `GITHUB_TOKEN`, GitHub allows 10 search requests per minute; a scan uses 4 queries. A token raises the limit. The token is sent only to `https://api.github.com` and is never logged.
+
+### `PATCH /api/admin/project-candidates/:id`
+
+Body: `{ "status": "approved" | "rejected", "category": "Optional project category" }`.
+
+- `404` if the candidate does not exist.
+- `400` if `status` is not `approved` or `rejected`, or `category` is not one of the existing project categories.
+- `409` if the repository is already in the curated `PROJECTS` catalog.
+- `200` with the updated candidate. Approving makes it public through `GET /api/projects` at once. Rejecting a pending candidate ignores it; rejecting an approved candidate removes it from the public list. Candidates stay in the queue record and are never queued again by later scans.
+- Optional `category` overrides the category guessed by the scanner. Names, summaries, tags and stats come from GitHub and the scan heuristics.
+
 ### `GET /api/admin/servers`
 
 Returns `{ "servers": [...] }` with every listing, including hidden ones, ordered like the public list. Each item is an account server object with `hidden: boolean`, so staff can restore a hidden listing. Seed listings can be hidden but not deleted.
@@ -512,6 +575,13 @@ Body: `{ "hidden": true }` or `{ "hidden": false }`.
 - `404` if the listing does not exist.
 - `400 { "error": "Seed listings cannot be deleted. Hide them instead." }` for seed listings (`is_seed = 1`). Seed listings can be hidden but not deleted.
 - `200 { "ok": true }` for owner-added listings. Foreign key cascades delete related votes, daily stats and view_seen rows.
+
+## GitHub discovery background behavior
+
+- Scans are due every 12 hours. In production, an API request (other than `/api/health`) starts a due scan in the background through `ctx.waitUntil` on Workers or a detached promise on Node; tests and `APP_ENV=development` Workers leave automatic scans off. The first request after the interval starts the scan; a site with no API traffic does not scan. Staff can always use `POST /api/admin/project-candidates/scan`.
+- A lease stored in `site_settings` (`discovery_lock`, 10-minute expiry) prevents overlapping scans across isolates. Last attempt and last summary are stored in `site_settings` (`discovery_last_attempt_at`, `discovery_last_scan`).
+- Queries search GitHub for `topic:maplestory`, `topic:maple-story`, `maplestory in:name,description` and `"maple story" in:name,description` with 30 results each and an 8-second timeout per request. Results are deduplicated by lowercase `owner/name`, filtered for relevance, marked new candidates as `pending` and capped at 24 new candidates per scan. The scanner guesses a category, version, summary, tags and "good for" list; staff can change the category before adding.
+- Partial query failures keep successful results; if every query fails the scan is recorded as `error` with a short message (no tokens or remote response bodies).
 
 ## Production static hosting
 

@@ -1214,6 +1214,93 @@
   border-top: 2px dashed var(--line);
 }
 
+/* GitHub discoveries */
+
+.discovery-panel .moderation-head .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.discovery-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 9px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.discovery-counts {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.discovery-filters {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.discovery-panel .field-hint {
+  margin: 0;
+}
+
+.discovery-repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.discovery-repo-link:hover {
+  color: var(--orange-strong);
+}
+
+.discovery-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.discovery-topics .tag {
+  max-width: 100%;
+  padding: 2px 8px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.discovery-review {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+}
+
+.discovery-review .field {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+
+.discovery-review .field .select-wrap,
+.discovery-review .field select {
+  width: 100%;
+}
+
+.discovery-review .moderation-actions {
+  margin-top: 0;
+}
+
 /* Settings */
 
 .settings-grid {

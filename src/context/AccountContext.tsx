@@ -6,7 +6,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { PROJECTS } from '../data/projects';
 import { LAUNCH_STEPS, RESOURCES } from '../data/resources';
 import { api, ApiError, isAbortError } from '../lib/api';
 import { loadJson, removeKey, saveJson } from '../lib/storage';
@@ -22,7 +21,6 @@ import type {
 export const SAVED_STORAGE_KEY = 'maplestack.saved.v1';
 export const LAUNCH_PATH_STORAGE_KEY = 'maplestack.launchPath.v1';
 
-const PROJECT_KEYS = new Set(PROJECTS.map((project) => project.repo));
 const RESOURCE_KEYS = new Set(RESOURCES.map((resource) => resource.id));
 const STEP_KEYS = new Set(LAUNCH_STEPS.map((step) => step.id));
 const EMPTY_SAVED: SavedItems = { projects: [], resources: [] };
@@ -75,7 +73,9 @@ function readRawGuestSaved(): SavedItems {
 function readGuestSaved(): SavedItems {
   const raw = readRawGuestSaved();
   return {
-    projects: raw.projects.filter((key) => PROJECT_KEYS.has(key)),
+    // Approved GitHub discoveries can change, so keep guest project keys and
+    // let the server filter them on merge.
+    projects: raw.projects,
     resources: raw.resources.filter((key) => RESOURCE_KEYS.has(key)),
   };
 }

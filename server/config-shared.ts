@@ -15,6 +15,7 @@ export interface AppConfig {
   emailFrom: string;
   appBaseUrl: string;
   adminEmails: string[];
+  githubToken: string;
 }
 
 export interface ParseConfigOptions {
@@ -217,5 +218,6 @@ export function parseConfig(
     emailFrom: resolvedEmailFrom,
     appBaseUrl,
     adminEmails,
+    githubToken: env.GITHUB_TOKEN?.trim() || '',
   };
 }

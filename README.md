@@ -10,10 +10,10 @@ MapleStack source code is released under the [MIT License](LICENSE). See [Licens
 
 | Route | Page | What it does |
 | --- | --- | --- |
-| `/` | Projects | Browse 32 open MapleStory projects. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals (deep-linkable with `?project=<repo>`); suggest a project when signed in; and optionally refresh GitHub stats in the browser. |
+| `/` | Projects | Browse 32 curated MapleStory projects plus approved GitHub discoveries. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals (deep-linkable with `?project=<repo>`); suggest a project when signed in; and optionally refresh GitHub stats in the browser. |
 | `/resources` | Resources | Browse 16 curated resources in 6 categories, bookmark resources, use the Saved filter, suggest a resource when signed in, and track a 5-step launch path synced to the account or saved in this browser for guests. |
 | `/toplist` | Top list | View ranked servers from the API. Search, filter by era, sort, vote once per server every 24 hours, and follow visit links. |
-| `/account` | Account | Register or sign in; see My Stack saved projects, resources and launch progress; see your project and resource suggestions with status, staff note and date; add a server listing; edit owned listings; see hidden status; view 7/30/90-day analytics; remove custom listings; and use Settings to change your password, sign out or delete your account. Staff accounts also see Moderation to approve or reject suggestions and hide, restore or delete listings. |
+| `/account` | Account | Register or sign in; see My Stack saved projects, resources and launch progress; see your project and resource suggestions with status, staff note and date; add a server listing; edit owned listings; see hidden status; view 7/30/90-day analytics; remove custom listings; and use Settings to change your password, sign out or delete your account. Staff accounts also see Moderation to review GitHub discoveries, approve or reject suggestions and hide, restore or delete listings. |
 | `/account/confirm` | Email confirmation | Consumes a one-time confirmation link and signs the account in. |
 | `/account/reset` | Password reset | Sets a new password from a one-time reset link and signs the account in. |
 | `/privacy` | Privacy policy | Explains account email data, session and voter cookies, saved items, launch progress, suggestions, public listings, logs and account deletion. |
@@ -24,10 +24,11 @@ MapleStack source code is released under the [MIT License](LICENSE). See [Licens
 ## Stack
 
 - **Frontend:** React 19, React Router 7, Vite 8, TypeScript, lucide-react, bundled font packages.
-- **Backend:** Hono 5, zod and Web Crypto. Node 24 runs the same app with `@hono/node-server` and `node:sqlite`; Cloudflare Workers runs it with D1 (`env.DB`) and static assets (`env.ASSETS`). Passwords use PBKDF2-SHA256 (210,000 iterations); tokens use SHA-256; voter cookies and IP/email fingerprints use HMAC-SHA256.
+- **Backend:** Hono 5, zod and Web Crypto. Node 24 runs the same app with `@hono/node-server` and `node:sqlite`; Cloudflare Workers runs it with D1 (`env.DB`) and static assets (`env.ASSETS`). Passwords use PBKDF2-SHA256 (100,000 iterations, the Cloudflare Workers Web Crypto limit); tokens use SHA-256; voter cookies and IP/email fingerprints use HMAC-SHA256.
 - **Email:** Resend REST API through `fetch`. Confirmation and reset emails are queued in the `email_outbox` table, retried with backoff and resumed after a restart. In Node development, email messages print in the API log. On Workers, due retries run in the background of API requests because Workers have no long-lived timers.
-- **Database:** Node uses SQLite in WAL mode; Workers use D1. Tables are created on startup, including `rate_limits` so limits are shared across processes or Worker isolates. The 9 starter top-list servers are seeded on startup.
-- **Hosting:** Published on Freebuff Sites (Cloudflare Workers + D1): production `https://maplestack-k7mqnq.freebuff.site`, preview `https://maplestack-k7mqnq-preview.freebuff.site`.
+- **Database:** Node uses SQLite in WAL mode; Workers use D1. Tables are created on startup, including `rate_limits` so limits are shared across processes or Worker isolates, and `project_candidates` for GitHub discoveries. The 9 starter top-list servers are seeded on startup.
+- **GitHub discovery:** the server searches GitHub for MapleStory projects automatically when a scan is due (every 12 hours) and staff can start a scan from Account → Moderation. Approved discoveries go live on the Projects page through `GET /api/projects`. `GITHUB_TOKEN` is optional and raises the GitHub search rate limit.
+- **Hosting:** Published on Freebuff Sites (Cloudflare Workers + D1): production `https://maplestack.freebuff.site` (the old `maplestack-k7mqnq.freebuff.site` redirects there), preview `https://maplestack-k7mqnq-preview.freebuff.site`.
 - **Checks:** ESLint 10 (JavaScript and TypeScript recommended rules, React Hooks and React Refresh), Prettier and Playwright Chromium smoke tests.
 
 ## Requirements
@@ -79,7 +80,7 @@ Development defaults:
 | `npm run typecheck` | `tsc --noEmit` for `src` and `server`. |
 | `npm run lint` | Runs ESLint over source, server, scripts, tests, `public/theme.js` and config files. Generated `dist/`, `dist-worker/` and `.wrangler/` are ignored. |
 | `npm run format:check` | Checks formatting with Prettier. Markdown, `public/`, build output (`dist`, `dist-worker`), `.wrangler`, backups and test reports are ignored. |
-| `npm test` / `npm run test:api` | Runs the 21 API tests with `node --test server/api.test.ts`. |
+| `npm test` / `npm run test:api` | Runs the 25 API tests with `node --test server/api.test.ts`. |
 | `npm run test:e2e` | Builds the frontend and runs 12 Playwright Chromium smoke tests with a temporary database and a JSONL fake mail sink. No real email or GitHub request is made. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
 | `npm run backup` | Writes a consistent SQLite backup with `VACUUM INTO` through `scripts/backup-db.ts`. Uses `DATABASE_PATH` and `BACKUP_DIR` (default `backups`); an optional path argument sets the output file. |
@@ -105,23 +106,24 @@ Copy the names from `.env.example` into your environment. Never put secret value
 | `RESEND_API_KEY` | Production (email) | Empty | Resend API key. When empty in Node development, emails print in the API log. On Workers the app still boots without it so public pages work, but delivery fails and queued emails retry until the secret is set. |
 | `EMAIL_FROM` | Production (email) | `MapleStack <noreply@localhost>` in dev | Sender address on a verified Resend domain. Must contain a valid email address. Same Worker boot behavior as `RESEND_API_KEY`. |
 | `ADMIN_EMAILS` | No | Empty | Comma-separated staff email allowlist. Entries are trimmed, lowercased, deduplicated and must be valid email addresses. An invalid entry stops startup in development and production. Staff routes also require the account to confirm its email address. |
+| `GITHUB_TOKEN` | No | Empty | Optional GitHub token for the server-side project discovery scan. Without it, discovery uses GitHub's public search limit (10 requests per minute); a token raises the limit. It is never sent to the browser or logged. |
 | `NODE_ENV` | No | Development | `production` enables production checks, HTTPS-only cookies with the `__Host-` prefix, and static hosting of `dist/`. |
 
 Node production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY` or `EMAIL_FROM` is missing or invalid. Startup also fails in development and production when `PORT`, `TRUST_PROXY` or `APP_ORIGINS` is invalid, or when any `ADMIN_EMAILS` entry is not a valid email address. Production also requires `https://` entries in `APP_ORIGINS`. Workers allow missing email settings and missing `APP_SECRET` at boot (D1 bootstrap); set all four in Sites secrets for full account email and staff features.
 
 ## Freebuff Sites deployment (Cloudflare Workers + D1)
 
-The live site runs on Freebuff Sites. Preview (`https://maplestack-k7mqnq-preview.freebuff.site`) and production (`https://maplestack-k7mqnq.freebuff.site`) each have their own D1 database bound as `DB`.
+The live site runs on Freebuff Sites. Preview (`https://maplestack-k7mqnq-preview.freebuff.site`) and production (`https://maplestack.freebuff.site`) each have their own D1 database bound as `DB`.
 
 1. Build with `npm run build:site`. This writes `dist/`, `dist-worker/worker.js` and `dist-worker/manifest.json`.
 2. Deploy the manifest with Sites (`manifestPath: "dist-worker/manifest.json"`) or the Publish button. The manifest uploads only `dist-worker/worker.js` and the public files in `dist/`; `spa` is `false` because the Worker handles SPA fallback itself and missing assets must return `404`.
 3. The Worker creates its tables and seeds the 9 starter servers on the first request. The D1 adapter skips the schema batch on later cold isolates once `site_settings` exists.
-4. Add secrets in Sites → Secrets: `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` (for staff moderation) and optionally `APP_SECRET`. Without the email secrets, public pages work, but registration and reset emails fail to send and stay queued for retry until the secrets are added. Without `ADMIN_EMAILS`, no account has staff access.
+4. Add secrets in Sites → Secrets: `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` (for staff moderation) and optionally `APP_SECRET`. Production has the email and admin secrets and passed live account, email and staff checks. Preview still needs these secrets. Without the email secrets, public pages work, but registration and reset emails fail to send and stay queued for retry until the secrets are added. Without `ADMIN_EMAILS`, no account has staff access.
 5. Open the deployed URL and repeat the account, staff and origin checks from [docs/HANDOFF.md](docs/HANDOFF.md#manual-smoke-checklist-after-deployment).
 
 Worker differences from the Node server:
 
-- No Node built-ins, native addons, filesystem or long-lived timers. The email outbox processes due retries on API requests (except `/api/health`) through `waitUntil`.
+- No Node built-ins, native addons, filesystem or long-lived timers. The email outbox processes due retries on API requests (except `/api/health`) through `waitUntil`. GitHub discovery scans use the same request hook: when a scan is due (default every 12 hours), an API request starts it in the background with `waitUntil`. Staff can also start a scan manually.
 - Rate limits live in the D1 `rate_limits` table and are shared by all Worker isolates. `GET /api/health` still runs a cheap D1 query.
 - Static files come from the `ASSETS` binding. Hashed `/assets/*` files are immutable; root files and SPA routes use `no-cache`; missing assets and file-like paths return `404`; extensionless app routes fall back to the HTML shell.
 - `APP_ENV=development` is only for local Wrangler. Deployed preview and production use production cookies (`__Host-` with `Secure`), HSTS and the real mailer.
@@ -154,7 +156,7 @@ Important production notes:
 - Logs are JSON lines. Each request logs method, path (without query string), status, duration and a request id, also sent as the `X-Request-Id` response header. Server errors log a stack trace. Tokens, passwords, request bodies and email bodies are not logged.
 - Confirmation and reset emails wait in the `email_outbox` table until sent or until the link expires. Failed sends retry with backoff (30 seconds, doubling to a 15-minute cap). A restart resumes pending rows. Pending rows hold a one-time link token, so backups contain them until they are sent or expire.
 - Backups contain email addresses, password hashes and account data. Keep them out of the repository (the `/backups` folder is gitignored), restrict access and copy them off-site.
-- Before launch, replace the placeholder contact address `contact@maplestack.example` in `src/data/legal.ts` with a monitored mailbox. It is linked in the footer, Account page, Privacy policy and Terms of use.
+- The contact address is `maplestack@opalms.org`, set as `CONTACT_EMAIL` in `src/data/legal.ts`. It is linked in the footer, Account page, Privacy policy and Terms of use.
 - Production cookies are named `__Host-maplestack_session` and `__Host-maplestack_voter` and are `HttpOnly`, `SameSite=Lax` and `Secure`. The site must run over HTTPS.
 - Security headers include a Content Security Policy. `connect-src` allows same-origin requests and `https://api.github.com` so the Projects page GitHub sync works in production. `font-src` allows `data:` for Fontsource font data. See [Known issues](docs/HANDOFF.md#known-issues-and-next-steps) for remaining open items.
 - `npm start` does not load `.env`. Set variables in the host environment.
@@ -189,9 +191,10 @@ Important production notes:
 │   ├── security.ts       # PBKDF2-SHA256, Web Crypto tokens/HMACs, sessions, voter cookie, origin check, rate limits
 │   ├── email.ts          # Resend delivery and development log mailer
 │   ├── outbox.ts         # Email outbox with backoff retries (SQLite/D1)
+│   ├── github-discovery.ts # GitHub project search, filtering, queue and due-scan lease
 │   ├── log.ts            # JSON log line helpers
 │   ├── validation.ts     # zod request schemas
-│   └── api.test.ts       # Node API test suite (21 tests)
+│   └── api.test.ts       # Node API test suite (25 tests)
 ├── tests/
 │   └── e2e/
 │       ├── smoke.spec.ts      # Serial Playwright smoke flow (12 tests)
@@ -202,7 +205,7 @@ Important production notes:
 │   ├── main.tsx          # React entry and font imports
 │   ├── context/          # AccountContext with shared state and guest merge
 │   ├── pages/            # Lazy-loaded ProjectsPage, ResourcesPage, TopListPage, AccountPage, LegalPage, NotFoundPage
-│   ├── components/       # Layout, RouteFallback, ErrorBoundary, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmissionModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack, account/AccountSubmissions, account/AccountModeration, account/AccountSettings
+│   ├── components/       # Layout, RouteFallback, ErrorBoundary, Modal, BookmarkButton, ProjectCard, ProjectModal, SubmissionModal, SubmitServerModal, VoteButton, ThemeToggle, Logo, account/AccountStack, account/AccountSubmissions, account/AccountModeration, account/AccountProjectDiscovery, account/AccountSettings
 │   ├── data/             # Project seeds and snapshot, resources, launch steps, top-list seeds, legal documents and contact email
 │   ├── lib/              # API client, formatting, storage, theme, SEO meta, submission normalization and display
 │   ├── styles/           # Layered CSS (see below)
@@ -239,7 +242,8 @@ Important production notes:
 
 ## Data and local storage
 
-- **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`.
+- **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`. Approved rows in `project_candidates` are also returned by `GET /api/projects` and merged into the Projects page.
+- **GitHub discoveries:** `server/github-discovery.ts` searches GitHub repository topics and names/descriptions for MapleStory projects, filters forks, duplicates, curated projects, blocked list repos, gameplay-automation/cheat repos and irrelevant results, and stores up to 24 new candidates per scan in `project_candidates` as `pending`. Scans run at most every 12 hours in production when an API request is due, guarded by a lease in `site_settings`; staff can start a scan manually and approve, ignore or remove candidates. Approved projects appear on `/` at once and can be bookmarked; project suggestions for an approved discovery return `409` as already in the catalog. Set `GITHUB_TOKEN` for a higher GitHub search limit. Tests inject a fake GitHub fetch and never call GitHub.
 - **Resources:** 16 resources and 5 launch steps in `src/data/resources.ts`.
 - **Top list:** 9 starter servers in `src/data/servers.ts`. `openDatabase()` inserts them with `INSERT OR IGNORE`, so they appear in a fresh database. Changes to seed definitions do not update rows that already exist. Staff can hide any listing; hidden listings are left out of the public top list, view tracking, redirects and votes.
 - **Account data:** `/api/account/state` returns saved projects and resources, launch progress, owned listings and submissions. Signed-in users can add or remove saved items and launch steps through `/api/account/saved/...` and `/api/account/progress/...`; `/api/account/merge` unions guest values and is idempotent. Signed-in users submit project and resource suggestions through `POST /api/account/submissions` from `SubmissionModal`; suggestions allow at most 10 pending items per account, reject existing catalog targets and duplicate open targets, and are rate limited to 10/hour per IP and account. Staff use `GET /api/admin/submissions`, `PATCH /api/admin/submissions/:id`, `GET /api/admin/servers`, `PATCH /api/admin/servers/:id/visibility` and `DELETE /api/admin/servers/:id` through the Account Moderation section. Approved suggestions stay in the record and their entries are added to `src/data/` in the next site update. Signed-in users change their password through `POST /api/account/password`, which revokes other sessions and sets a new session cookie, and delete their account through `DELETE /api/account` from Account Settings; deletion removes owner-added listings and account data, keeps seed servers and clears the session cookie. The shared `AccountProvider` feeds the header CTA, bookmark buttons, Saved filters, launch progress, Account page My Stack, submissions, staff moderation, settings and listing dashboard, including a load-error retry state. Bookmark and launch-progress controls stay disabled until the first `/api/account/state` response succeeds or returns `401`; a slow or failed load therefore cannot write guest data that a later account load would overwrite. Guests save locally in `maplestack.saved.v1` and `maplestack.launchPath.v1`; sign-in and confirmation merge those values and clear the guest keys only after success.
@@ -284,6 +288,7 @@ npm run test:e2e
 
 Last verified on 2026-12-20 (Phase 4 Sites port and deployment):
 
+- GitHub project discovery: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build:site` and `npm test` (25 tests, 0 failures) passed, including fake-GitHub scan/filter/dedupe, admin approve/ignore/remove, live `GET /api/projects`, dynamic saved-item checks and D1 existing-schema bootstrap checks. A local Node app run with a real GitHub scan (no token) returned 24 pending candidates; the staff **GitHub discoveries** panel was viewed in the browser at 1280 px, a candidate was approved there, and it appeared on the Projects page (33 projects) with its **GitHub find** tag and saved correctly to My Stack. The admin panel layout at mobile widths, deployment, the live Worker scan and a Playwright E2E rerun were not checked.
 - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `npm run build:worker` and `npm test` (21 tests, 0 failures) passed. `npm run test:e2e` passed 12 Playwright Chromium tests against the Node test server.
 - GitHub Actions run `50556372432` passed for the pushed commit before the Phase 4 changes.
 - A local Wrangler + D1 run (`APP_ENV=development`, config `wrangler.local.jsonc`) passed the API/static flow: `/api/health`, home and asset headers, SPA fallback, missing asset `404`, robots/sitemap, toplist seeds, registration plus confirmation via the dev mail log, session state, listing create/edit/analytics/vote/redirect/delete and origin `403`. D1 tables and seed rows were created by the Worker.
@@ -318,7 +323,7 @@ MapleStory and its assets belong to Nexon. MapleStack is a fan-made index and is
 
 - **Privacy policy (`/privacy`)** covers account email addresses and password hashes, session and voter cookies, saved items, launch progress, suggestions, public server listings and analytics, request logs, rate-limit fingerprints, and account deletion and backups.
 - **Terms of use (`/terms`)** covers acceptable use for accounts, server listings, project and resource suggestions, votes and views, moderation, content permission, disclaimers, and copyright or abuse reports.
-- **Contact and abuse reports:** `contact@maplestack.example`, defined as `CONTACT_EMAIL` in `src/data/legal.ts` and linked in the footer, Account page and legal pages. **Replace this placeholder with a monitored mailbox before launch.**
+- **Contact and abuse reports:** `maplestack@opalms.org`, defined as `CONTACT_EMAIL` in `src/data/legal.ts` and linked in the footer, Account page and legal pages.
 
 The legal pages render from `src/data/legal.ts` through `src/pages/LegalPage.tsx`. Route-specific metadata uses `usePageMeta`.
 

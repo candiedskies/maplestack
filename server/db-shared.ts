@@ -160,6 +160,34 @@ CREATE INDEX IF NOT EXISTS idx_submissions_user ON submissions(user_id, created_
 CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_pending_target
   ON submissions(kind, target_key) WHERE status = 'pending';
 
+CREATE TABLE IF NOT EXISTS project_candidates (
+  id TEXT PRIMARY KEY,
+  repo TEXT NOT NULL,
+  repo_key TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  version TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  why TEXT NOT NULL,
+  good_for TEXT NOT NULL,
+  tags TEXT NOT NULL,
+  topics TEXT NOT NULL,
+  language TEXT NOT NULL,
+  license TEXT,
+  stars INTEGER NOT NULL DEFAULT 0,
+  forks INTEGER NOT NULL DEFAULT 0,
+  issues INTEGER NOT NULL DEFAULT 0,
+  homepage TEXT,
+  repo_created_at TEXT NOT NULL,
+  pushed_at TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  discovered_at INTEGER NOT NULL,
+  reviewed_at INTEGER,
+  reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_candidates_status ON project_candidates(status, discovered_at);
+
 CREATE TABLE IF NOT EXISTS email_outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

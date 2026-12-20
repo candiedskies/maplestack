@@ -9,6 +9,7 @@ export interface WorkerConfigEnv {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   TRUST_PROXY?: string;
+  GITHUB_TOKEN?: string;
 }
 
 export function loadWorkerConfig(
@@ -30,6 +31,7 @@ export function loadWorkerConfig(
       ADMIN_EMAILS: env.ADMIN_EMAILS,
       RESEND_API_KEY: env.RESEND_API_KEY,
       EMAIL_FROM: env.EMAIL_FROM,
+      GITHUB_TOKEN: env.GITHUB_TOKEN,
     },
     { appBaseUrlFallback: requestOrigin, allowMissingEmail: true },
   );

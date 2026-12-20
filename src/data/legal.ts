@@ -1,4 +1,4 @@
-export const CONTACT_EMAIL = 'contact@maplestack.example';
+export const CONTACT_EMAIL = 'maplestack@opalms.org';
 
 export type LegalDocumentKind = 'privacy' | 'terms';
 

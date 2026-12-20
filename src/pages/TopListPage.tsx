@@ -262,6 +262,7 @@ export function TopListPage() {
 
   const hasControls = query.trim() !== '' || era !== 'all' || sort !== 'rank';
   const showPodium = !hasControls && !loading && !error && podium.length === 3;
+  const hasListings = servers.length > 0;
 
   const listServers = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -440,13 +441,19 @@ export function TopListPage() {
             <div>
               <span className="eyebrow">The rankings</span>
               <h2 className="section-title">
-                {showPodium ? 'Chasing the podium.' : 'Search results.'}
+                {!hasListings
+                  ? 'The list is open.'
+                  : showPodium
+                    ? 'Chasing the podium.'
+                    : 'Search results.'}
               </h2>
             </div>
             <p className="section-lede">
-              {showPodium
-                ? 'Ranks 4 and below, sorted by votes. One vote per world every 24 hours.'
-                : 'Showing every match across the full list. Each world keeps its overall rank by votes.'}
+              {!hasListings
+                ? 'No worlds are listed yet. Add your server from your account to take the first spot.'
+                : showPodium
+                  ? 'Ranks 4 and below, sorted by votes. One vote per world every 24 hours.'
+                  : 'Showing every match across the full list. Each world keeps its overall rank by votes.'}
             </p>
           </div>
 
@@ -544,6 +551,17 @@ export function TopListPage() {
               >
                 Try again
               </button>
+            </div>
+          ) : !hasListings ? (
+            <div className="empty-state">
+              <h3>No worlds on the top list yet.</h3>
+              <p>
+                Be the first to list a server. Confirmed accounts can add one in
+                a few minutes.
+              </p>
+              <Link to="/account" className="btn btn-ghost btn-sm">
+                List your server
+              </Link>
             </div>
           ) : displayed.length === 0 ? (
             <div className="empty-state">
@@ -681,10 +699,10 @@ export function TopListPage() {
           <p className="list-footnote">
             <Info size={14} aria-hidden="true" />
             <span>
-              Votes are counted on the server. Starter votes are demo values;
-              new listings start at 0. Player counts are public snapshots (hover
-              a count for its source and date), not live numbers. Listings are
-              added by confirmed accounts, and staff can remove abusive entries.
+              Votes are counted on the server. New listings start at 0 votes.
+              Player counts are public snapshots (hover a count for its source
+              and date), not live numbers. Listings are added by confirmed
+              accounts, and staff can remove abusive entries.
             </span>
           </p>
         </div>

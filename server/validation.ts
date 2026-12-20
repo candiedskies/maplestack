@@ -182,6 +182,13 @@ export const reviewSubmissionSchema = z.object({
     .optional(),
 });
 
+export const reviewProjectCandidateSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  category: z
+    .enum(PROJECT_CATEGORIES as [ProjectCategory, ...ProjectCategory[]])
+    .optional(),
+});
+
 const mergeListSchema = z
   .array(z.unknown())
   .optional()

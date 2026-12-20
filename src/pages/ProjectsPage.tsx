@@ -25,7 +25,7 @@ import {
   PROJECT_CATEGORIES,
   REPO_SNAPSHOT_AT,
 } from '../data/projects';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, isAbortError } from '../lib/api';
 import { formatDate, toHttpUrl } from '../lib/format';
 import { usePageMeta } from '../lib/seo';
 import { loadJson, saveJson } from '../lib/storage';
@@ -137,10 +137,11 @@ export function ProjectsPage() {
   const { user, refresh, saved } = useAccount();
   const [searchParams, setSearchParams] = useSearchParams();
   const syncControllerRef = useRef<AbortController | null>(null);
+  const [discoveredProjects, setDiscoveredProjects] = useState<Project[]>([]);
   const [statsByRepo, setStatsByRepo] = useState<Record<string, RepoStats>>(
     () => {
       const cache = readCache();
-      const merged: Record<string, RepoStats> = {};
+      const merged: Record<string, RepoStats> = { ...(cache?.stats ?? {}) };
       for (const project of PROJECTS) {
         const saved = cache?.stats?.[project.repo];
         merged[project.repo] = saved
@@ -169,13 +170,23 @@ export function ProjectsPage() {
   const [submissionOpen, setSubmissionOpen] = useState(false);
   const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
 
+  const allProjects = useMemo<Project[]>(() => {
+    const curated = new Set(
+      PROJECTS.map((project) => project.repo.toLowerCase()),
+    );
+    const discovered = discoveredProjects.filter(
+      (project) => !curated.has(project.repo.toLowerCase()),
+    );
+    return [...PROJECTS, ...discovered];
+  }, [discoveredProjects]);
+
   const projects = useMemo<Project[]>(
     () =>
-      PROJECTS.map((project) => ({
+      allProjects.map((project) => ({
         ...project,
         stats: statsByRepo[project.repo] ?? project.stats,
       })),
-    [statsByRepo],
+    [allProjects, statsByRepo],
   );
 
   const hasSynced = syncedAt !== REPO_SNAPSHOT_AT;
@@ -219,6 +230,17 @@ export function ProjectsPage() {
     },
     [],
   );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .getProjects({ signal: controller.signal })
+      .then((result) => setDiscoveredProjects(result.projects))
+      .catch((err: unknown) => {
+        if (!isAbortError(err)) setDiscoveredProjects([]);
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (
@@ -344,6 +366,9 @@ export function ProjectsPage() {
     setSyncNotice(null);
 
     const next: Record<string, RepoStats> = { ...statsByRepo };
+    const fallbackByRepo = new Map(
+      projects.map((project) => [project.repo, project.stats]),
+    );
     const repos = projects.map((project) => project.repo);
     let updated = 0;
     let failed = 0;
@@ -379,7 +404,10 @@ export function ProjectsPage() {
 
       for (const result of results) {
         if (result.ok) {
-          next[result.repo] = mapGitHubRepo(result.data, next[result.repo]);
+          const fallback = next[result.repo] ?? fallbackByRepo.get(result.repo);
+          if (fallback) {
+            next[result.repo] = mapGitHubRepo(result.data, fallback);
+          }
           updated += 1;
         } else {
           failed += 1;

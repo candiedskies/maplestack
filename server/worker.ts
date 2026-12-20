@@ -53,6 +53,7 @@ export default {
       const config: AppConfig = loadWorkerConfig(env, origin, appSecret);
       const { app } = createAppWithDatabase(config, db, {
         mailer: createMailer(config),
+        discovery: { throttleKey: env.DB },
         assetFetcher: (assetRequest) => env.ASSETS.fetch(assetRequest),
         onBackground: (promise) => ctx.waitUntil(promise),
         outbox: { retryTimers: false },

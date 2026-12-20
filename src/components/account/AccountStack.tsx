@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Check, Loader2, X } from 'lucide-react';
 import { useAccount } from '../../context/AccountContext';
-import { PROJECTS_BY_REPO } from '../../data/projects';
+import { PROJECTS } from '../../data/projects';
 import { LAUNCH_STEPS, RESOURCES } from '../../data/resources';
-import { ApiError } from '../../lib/api';
+import { api, ApiError, isAbortError } from '../../lib/api';
 import type { Project, Resource } from '../../types';
 
 const RESOURCES_BY_ID = new Map(
@@ -22,9 +22,30 @@ export function AccountStack({ onNotify, onAuthFailure }: AccountStackProps) {
   const blocked = loading || !ready;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [discoveredProjects, setDiscoveredProjects] = useState<Project[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .getProjects({ signal: controller.signal })
+      .then((result) => setDiscoveredProjects(result.projects))
+      .catch((err: unknown) => {
+        if (!isAbortError(err)) setDiscoveredProjects([]);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const projectsByRepo = useMemo(() => {
+    const map = new Map<string, Project>();
+    for (const project of PROJECTS) map.set(project.repo, project);
+    for (const project of discoveredProjects) {
+      if (!map.has(project.repo)) map.set(project.repo, project);
+    }
+    return map;
+  }, [discoveredProjects]);
 
   const savedProjects = saved.projects
-    .map((repo) => PROJECTS_BY_REPO[repo])
+    .map((repo) => projectsByRepo.get(repo))
     .filter((project): project is Project => Boolean(project));
   const savedResources = saved.resources
     .map((id) => RESOURCES_BY_ID.get(id))

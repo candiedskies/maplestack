@@ -5,7 +5,8 @@ import { stmt, type AppDatabase } from './database.ts';
 
 const VOTER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 const DUMMY_PASSWORD = 'not-a-real-password-used-for-timing-only';
-const PBKDF2_ITERATIONS = 210_000;
+// Cloudflare Workers Web Crypto rejects PBKDF2 iteration counts above 100,000.
+const PBKDF2_ITERATIONS = 100_000;
 const encoder = new TextEncoder();
 
 export interface RateLimitResult {
