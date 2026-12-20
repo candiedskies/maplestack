@@ -1,4 +1,10 @@
-import { ArrowUpRight, Check, ExternalLink, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Check,
+  ExternalLink,
+  X,
+} from 'lucide-react';
 import { CATEGORY_KEY, STATUS_LABEL } from '../data/projects';
 import {
   formatDate,
@@ -78,6 +84,15 @@ export function ProjectModal({
             <i className="status-dot" aria-hidden="true" />
             {STATUS_LABEL[status]}
           </span>
+          {!stats.license ? (
+            <span
+              className="project-badge project-badge-license"
+              title="GitHub did not find a license for this repository"
+            >
+              <AlertCircle size={12} aria-hidden="true" />
+              No license
+            </span>
+          ) : null}
         </div>
         <h2 id="project-modal-title">{project.name}</h2>
         <p className="project-modal-repo">

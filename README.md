@@ -10,7 +10,7 @@ MapleStack source code is released under the [MIT License](LICENSE). See [Licens
 
 | Route | Page | What it does |
 | --- | --- | --- |
-| `/` | Projects | Browse 32 curated MapleStory projects plus approved GitHub discoveries. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals (deep-linkable with `?project=<repo>`); suggest a project when signed in; and optionally refresh GitHub stats in the browser. |
+| `/` | Projects | Browse 32 curated MapleStory projects plus approved GitHub discoveries. Filter by category, language, Saved and search; sort; bookmark projects from cards or the detail modal; open detail modals (deep-linkable with `?project=<repo>`); suggest a project when signed in; see server-refreshed GitHub stats with **Archived** and **No license** badges; and optionally refresh stats in the browser. |
 | `/resources` | Resources | Browse 16 curated resources in 6 categories, bookmark resources, use the Saved filter, suggest a resource when signed in, and track a 5-step launch path synced to the account or saved in this browser for guests. |
 | `/toplist` | Top list | View ranked servers from the API. Search, filter by era, sort, vote once per server every 24 hours, and follow visit links. |
 | `/account` | Account | Register or sign in; see My Stack saved projects, resources and launch progress; see your project and resource suggestions with status, staff note and date; add a server listing; edit owned listings; see hidden status; view 7/30/90-day analytics; remove custom listings; and use Settings to change your password, sign out or delete your account. Staff accounts also see Moderation to review GitHub discoveries, approve or reject suggestions and hide, restore or delete listings. |
@@ -26,8 +26,9 @@ MapleStack source code is released under the [MIT License](LICENSE). See [Licens
 - **Frontend:** React 19, React Router 7, Vite 8, TypeScript, lucide-react, bundled font packages.
 - **Backend:** Hono 5, zod and Web Crypto. Node 24 runs the same app with `@hono/node-server` and `node:sqlite`; Cloudflare Workers runs it with D1 (`env.DB`) and static assets (`env.ASSETS`). Passwords use PBKDF2-SHA256 (100,000 iterations, the Cloudflare Workers Web Crypto limit); tokens use SHA-256; voter cookies and IP/email fingerprints use HMAC-SHA256.
 - **Email:** Resend REST API through `fetch`. Confirmation and reset emails are queued in the `email_outbox` table, retried with backoff and resumed after a restart. In Node development, email messages print in the API log. On Workers, due retries run in the background of API requests because Workers have no long-lived timers.
-- **Database:** Node uses SQLite in WAL mode; Workers use D1. Tables are created on startup, including `rate_limits` so limits are shared across processes or Worker isolates, and `project_candidates` for GitHub discoveries. The 9 starter top-list servers are seeded on startup.
+- **Database:** Node uses SQLite in WAL mode; Workers use D1. Tables are created on startup, including `rate_limits` so limits are shared across processes or Worker isolates, `project_candidates` for GitHub discoveries and `project_stats` for cached GitHub stats. The 9 starter top-list servers are seeded on startup.
 - **GitHub discovery:** the server searches GitHub for MapleStory projects automatically when a scan is due (every 12 hours) and staff can start a scan from Account → Moderation. Approved discoveries go live on the Projects page through `GET /api/projects`. `GITHUB_TOKEN` is optional and raises the GitHub search rate limit.
+- **Project stats cache:** the server refreshes stars, forks, issues, language, license, homepage, last push and archived state for curated and approved discovery repos into `project_stats` in scheduled batches and returns them from `GET /api/projects`. Project cards show **Archived** and **No license** badges from the refreshed state; the detail modal shows **No license** (its status pill covers Archived).
 - **Hosting:** Published on Freebuff Sites (Cloudflare Workers + D1): production `https://maplestack.freebuff.site` (the old `maplestack-k7mqnq.freebuff.site` redirects there), preview `https://maplestack-k7mqnq-preview.freebuff.site`.
 - **Checks:** ESLint 10 (JavaScript and TypeScript recommended rules, React Hooks and React Refresh), Prettier and Playwright Chromium smoke tests.
 
@@ -80,7 +81,7 @@ Development defaults:
 | `npm run typecheck` | `tsc --noEmit` for `src` and `server`. |
 | `npm run lint` | Runs ESLint over source, server, scripts, tests, `public/theme.js` and config files. Generated `dist/`, `dist-worker/` and `.wrangler/` are ignored. |
 | `npm run format:check` | Checks formatting with Prettier. Markdown, `public/`, build output (`dist`, `dist-worker`), `.wrangler`, backups and test reports are ignored. |
-| `npm test` / `npm run test:api` | Runs the 25 API tests with `node --test server/api.test.ts`. |
+| `npm test` / `npm run test:api` | Runs the 27 API tests with `node --test server/api.test.ts`. |
 | `npm run test:e2e` | Builds the frontend and runs 12 Playwright Chromium smoke tests with a temporary database and a JSONL fake mail sink. No real email or GitHub request is made. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
 | `npm run backup` | Writes a consistent SQLite backup with `VACUUM INTO` through `scripts/backup-db.ts`. Uses `DATABASE_PATH` and `BACKUP_DIR` (default `backups`); an optional path argument sets the output file. |
@@ -106,7 +107,7 @@ Copy the names from `.env.example` into your environment. Never put secret value
 | `RESEND_API_KEY` | Production (email) | Empty | Resend API key. When empty in Node development, emails print in the API log. On Workers the app still boots without it so public pages work, but delivery fails and queued emails retry until the secret is set. |
 | `EMAIL_FROM` | Production (email) | `MapleStack <noreply@localhost>` in dev | Sender address on a verified Resend domain. Must contain a valid email address. Same Worker boot behavior as `RESEND_API_KEY`. |
 | `ADMIN_EMAILS` | No | Empty | Comma-separated staff email allowlist. Entries are trimmed, lowercased, deduplicated and must be valid email addresses. An invalid entry stops startup in development and production. Staff routes also require the account to confirm its email address. |
-| `GITHUB_TOKEN` | No | Empty | Optional GitHub token for the server-side project discovery scan. Without it, discovery uses GitHub's public search limit (10 requests per minute); a token raises the limit. It is never sent to the browser or logged. |
+| `GITHUB_TOKEN` | No | Empty | Optional GitHub token for the server-side project discovery scan and stats refresh. Without it, discovery uses GitHub's public search limit (10 requests per minute) and stats use the public core limit (60 requests per hour); a token raises both limits. It is never sent to the browser or logged. |
 | `NODE_ENV` | No | Development | `production` enables production checks, HTTPS-only cookies with the `__Host-` prefix, and static hosting of `dist/`. |
 
 Node production startup fails fast when `APP_SECRET`, `APP_BASE_URL`, `RESEND_API_KEY` or `EMAIL_FROM` is missing or invalid. Startup also fails in development and production when `PORT`, `TRUST_PROXY` or `APP_ORIGINS` is invalid, or when any `ADMIN_EMAILS` entry is not a valid email address. Production also requires `https://` entries in `APP_ORIGINS`. Workers allow missing email settings and missing `APP_SECRET` at boot (D1 bootstrap); set all four in Sites secrets for full account email and staff features.
@@ -123,7 +124,7 @@ The live site runs on Freebuff Sites. Preview (`https://maplestack-k7mqnq-previe
 
 Worker differences from the Node server:
 
-- No Node built-ins, native addons, filesystem or long-lived timers. The email outbox processes due retries on API requests (except `/api/health`) through `waitUntil`. GitHub discovery scans use the same request hook: when a scan is due (default every 12 hours), an API request starts it in the background with `waitUntil`. Staff can also start a scan manually.
+- No Node built-ins, native addons, filesystem or long-lived timers. The email outbox processes due retries on API requests (except `/api/health`) through `waitUntil`. GitHub discovery scans and project stats refreshes use the same request hook: when due (default every 12 hours), an API request starts them in the background with `waitUntil`. Staff can also start a discovery scan manually.
 - Rate limits live in the D1 `rate_limits` table and are shared by all Worker isolates. `GET /api/health` still runs a cheap D1 query.
 - Static files come from the `ASSETS` binding. Hashed `/assets/*` files are immutable; root files and SPA routes use `no-cache`; missing assets and file-like paths return `404`; extensionless app routes fall back to the HTML shell.
 - `APP_ENV=development` is only for local Wrangler. Deployed preview and production use production cookies (`__Host-` with `Secure`), HSTS and the real mailer.
@@ -192,9 +193,10 @@ Important production notes:
 │   ├── email.ts          # Resend delivery and development log mailer
 │   ├── outbox.ts         # Email outbox with backoff retries (SQLite/D1)
 │   ├── github-discovery.ts # GitHub project search, filtering, queue and due-scan lease
+│   ├── github-stats.ts   # GitHub repo stats cache, scheduled refresh and project catalog merge
 │   ├── log.ts            # JSON log line helpers
 │   ├── validation.ts     # zod request schemas
-│   └── api.test.ts       # Node API test suite (25 tests)
+│   └── api.test.ts       # Node API test suite (27 tests)
 ├── tests/
 │   └── e2e/
 │       ├── smoke.spec.ts      # Serial Playwright smoke flow (12 tests)
@@ -242,7 +244,8 @@ Important production notes:
 
 ## Data and local storage
 
-- **Projects:** 32 seeds in `src/data/projects.ts`. Fallback stats come from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). The **Sync GitHub** button fetches public GitHub repository data from the browser and caches it in local storage. It does not write back to `repoStats.json`. Approved rows in `project_candidates` are also returned by `GET /api/projects` and merged into the Projects page.
+- **Projects:** 32 seeds in `src/data/projects.ts` with fallback stats from `src/data/repoStats.json` (snapshot `2026-12-18T04:00:00.000Z`). `GET /api/projects` returns all curated projects plus approved GitHub discoveries with server-refreshed stats from `project_stats` when present. The Projects page stores the returned stats in local storage (`maplestack.repoStats.v1`), updates its synced timestamp from `statsUpdatedAt`, shows **Archived** and **No license** badges from the cached state, and keeps **Sync GitHub** as a manual browser refresh (it does not write back to `repoStats.json`).
+- **Project stats cache:** `server/github-stats.ts` refreshes stars, forks, open issues, language, license, homepage, creation time, last push and archived state for curated and approved discovery repos into `project_stats`. In production it runs from API requests when the last attempt is at least 12 hours old, claims a 10-minute lease in `site_settings` and refreshes up to 20 stale repos per run (oldest first, 4 concurrent requests, 5-second timeout each). Failures keep old rows and stop early on GitHub rate limits. Set `GITHUB_TOKEN` for higher GitHub limits. Tests inject a fake GitHub fetch and never call GitHub.
 - **GitHub discoveries:** `server/github-discovery.ts` searches GitHub repository topics and names/descriptions for MapleStory projects, filters forks, duplicates, curated projects, blocked list repos, gameplay-automation/cheat repos and irrelevant results, and stores up to 24 new candidates per scan in `project_candidates` as `pending`. Scans run at most every 12 hours in production when an API request is due, guarded by a lease in `site_settings`; staff can start a scan manually and approve, ignore or remove candidates. Approved projects appear on `/` at once and can be bookmarked; project suggestions for an approved discovery return `409` as already in the catalog. Set `GITHUB_TOKEN` for a higher GitHub search limit. Tests inject a fake GitHub fetch and never call GitHub.
 - **Resources:** 16 resources and 5 launch steps in `src/data/resources.ts`.
 - **Top list:** 9 starter servers in `src/data/servers.ts`. `openDatabase()` inserts them with `INSERT OR IGNORE`, so they appear in a fresh database. Changes to seed definitions do not update rows that already exist. Staff can hide any listing; hidden listings are left out of the public top list, view tracking, redirects and votes.

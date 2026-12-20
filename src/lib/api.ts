@@ -7,9 +7,9 @@ import type {
   DiscoveredProjectCandidate,
   DiscoveryScanSummary,
   ModerationSubmission,
-  Project,
   ProjectCandidateStatus,
   ProjectCandidatesResponse,
+  ProjectsResponse,
   PublicServer,
   SavedKind,
   ServerDraft,
@@ -135,10 +135,8 @@ function encodeId(id: string): string {
 }
 
 export const api = {
-  getProjects(
-    options: ApiRequestOptions = {},
-  ): Promise<{ projects: Project[] }> {
-    return request<{ projects: Project[] }>('/api/projects', {}, options);
+  getProjects(options: ApiRequestOptions = {}): Promise<ProjectsResponse> {
+    return request<ProjectsResponse>('/api/projects', {}, options);
   },
 
   getToplist(options: ApiRequestOptions = {}): Promise<ToplistResponse> {

@@ -137,7 +137,7 @@ export function ProjectsPage() {
   const { user, refresh, saved } = useAccount();
   const [searchParams, setSearchParams] = useSearchParams();
   const syncControllerRef = useRef<AbortController | null>(null);
-  const [discoveredProjects, setDiscoveredProjects] = useState<Project[]>([]);
+  const [remoteProjects, setRemoteProjects] = useState<Project[]>([]);
   const [statsByRepo, setStatsByRepo] = useState<Record<string, RepoStats>>(
     () => {
       const cache = readCache();
@@ -174,11 +174,11 @@ export function ProjectsPage() {
     const curated = new Set(
       PROJECTS.map((project) => project.repo.toLowerCase()),
     );
-    const discovered = discoveredProjects.filter(
+    const discovered = remoteProjects.filter(
       (project) => !curated.has(project.repo.toLowerCase()),
     );
     return [...PROJECTS, ...discovered];
-  }, [discoveredProjects]);
+  }, [remoteProjects]);
 
   const projects = useMemo<Project[]>(
     () =>
@@ -235,9 +235,31 @@ export function ProjectsPage() {
     const controller = new AbortController();
     api
       .getProjects({ signal: controller.signal })
-      .then((result) => setDiscoveredProjects(result.projects))
+      .then((result) => {
+        setRemoteProjects(result.projects);
+        const serverAt = result.statsUpdatedAt;
+        if (!serverAt) return;
+        const cache = readCache();
+        const baseline = cache?.syncedAt ?? REPO_SNAPSHOT_AT;
+        if (timeValue(serverAt) < timeValue(baseline)) return;
+        const nextStats: Record<string, RepoStats> = {};
+        for (const project of result.projects) {
+          nextStats[project.repo] = sanitizeStats(project.stats);
+        }
+        for (const project of PROJECTS) {
+          if (!nextStats[project.repo]) {
+            const saved = cache?.stats?.[project.repo];
+            nextStats[project.repo] = saved
+              ? { ...project.stats, ...saved }
+              : project.stats;
+          }
+        }
+        setStatsByRepo(nextStats);
+        setSyncedAt(serverAt);
+        saveJson(STATS_CACHE_KEY, { syncedAt: serverAt, stats: nextStats });
+      })
       .catch((err: unknown) => {
-        if (!isAbortError(err)) setDiscoveredProjects([]);
+        if (!isAbortError(err)) setRemoteProjects([]);
       });
     return () => controller.abort();
   }, []);

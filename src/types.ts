@@ -36,6 +36,11 @@ export interface Project extends ProjectSeed {
   stats: RepoStats;
 }
 
+export interface ProjectsResponse {
+  projects: Project[];
+  statsUpdatedAt: string | null;
+}
+
 export type ProjectStatus = 'archived' | 'active' | 'recent' | 'quiet';
 
 export type ResourceCategory =

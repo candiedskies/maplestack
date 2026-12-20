@@ -38,12 +38,17 @@ import { createSecurity, type RateLimitResult } from './security.ts';
 import {
   createProjectDiscovery,
   DiscoveryBusyError,
-  rowToDiscoveredProject,
   rowToProjectCandidate,
   type DiscoveryOptions,
   type ProjectCandidateRow,
   type ProjectDiscovery,
 } from './github-discovery.ts';
+import {
+  createProjectStatsRefresher,
+  loadPublicProjectCatalog,
+  type ProjectStatsRefresher,
+  type StatsOptions,
+} from './github-stats.ts';
 import {
   changePasswordSchema,
   confirmEmailSchema,
@@ -91,6 +96,7 @@ export interface CreateAppOptions {
   mailer?: Mailer;
   outbox?: OutboxOptions;
   discovery?: DiscoveryOptions;
+  stats?: StatsOptions;
   assetFetcher?: AssetFetcher;
   registerFrontend?: (app: Hono<AppEnv>, config: AppConfig) => void;
   onBackground?: (promise: Promise<unknown>) => void;
@@ -264,6 +270,7 @@ export function createAppWithDatabase(
   app: Hono<AppEnv>;
   outbox: Outbox;
   discovery: ProjectDiscovery;
+  stats: ProjectStatsRefresher;
 } {
   const security = createSecurity(config, db);
   const sendEmail = options.mailer ?? createMailer(config);
@@ -520,12 +527,20 @@ export function createAppWithDatabase(
     onBackground: options.discovery?.onBackground ?? options.onBackground,
   });
 
-  if (options.kickOnRequest || discovery.auto) {
+  const stats = createProjectStatsRefresher(db, {
+    ...options.stats,
+    auto: options.stats?.auto ?? config.isProduction,
+    token: options.stats?.token ?? config.githubToken,
+    onBackground: options.stats?.onBackground ?? options.onBackground,
+  });
+
+  if (options.kickOnRequest || discovery.auto || stats.auto) {
     app.use('/api/*', async (c, next) => {
       await next();
       if (c.req.path === '/api/health') return;
       if (options.kickOnRequest) outbox.kick();
       discovery.kick();
+      stats.kick();
     });
   }
 
@@ -625,10 +640,7 @@ export function createAppWithDatabase(
   });
 
   app.get('/api/projects', async (c) => {
-    const rows = await db.all<ProjectCandidateRow>(
-      "SELECT * FROM project_candidates WHERE status = 'approved' ORDER BY reviewed_at DESC, discovered_at DESC",
-    );
-    return c.json({ projects: rows.map(rowToDiscoveredProject) });
+    return c.json(await loadPublicProjectCatalog(db));
   });
 
   app.get('/api/toplist', async (c) => {
@@ -2228,5 +2240,5 @@ export function createAppWithDatabase(
   });
 
   if (options.kickOnStart !== false) outbox.kick();
-  return { app, outbox, discovery };
+  return { app, outbox, discovery, stats };
 }

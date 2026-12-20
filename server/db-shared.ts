@@ -188,6 +188,21 @@ CREATE TABLE IF NOT EXISTS project_candidates (
 );
 CREATE INDEX IF NOT EXISTS idx_project_candidates_status ON project_candidates(status, discovered_at);
 
+CREATE TABLE IF NOT EXISTS project_stats (
+  repo_key TEXT PRIMARY KEY,
+  repo TEXT NOT NULL,
+  stars INTEGER NOT NULL DEFAULT 0,
+  forks INTEGER NOT NULL DEFAULT 0,
+  issues INTEGER NOT NULL DEFAULT 0,
+  language TEXT NOT NULL,
+  license TEXT,
+  homepage TEXT,
+  repo_created_at TEXT NOT NULL,
+  pushed_at TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  fetched_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS email_outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

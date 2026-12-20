@@ -391,6 +391,18 @@
   color: #ff9b82;
 }
 
+[data-theme='dark'] .project-badge-archived {
+  border-color: rgba(255, 143, 112, 0.4);
+  background: rgba(255, 135, 72, 0.14);
+  color: #ffb7a1;
+}
+
+[data-theme='dark'] .project-badge-license {
+  border-color: rgba(255, 209, 102, 0.4);
+  background: rgba(255, 209, 102, 0.14);
+  color: #ffdd8f;
+}
+
 [data-theme='dark'] .stamp-dot.live {
   background: #7fd693;
 }

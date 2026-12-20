@@ -1,5 +1,12 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Clock, GitFork, Star } from 'lucide-react';
+import {
+  AlertCircle,
+  Archive,
+  ArrowUpRight,
+  Clock,
+  GitFork,
+  Star,
+} from 'lucide-react';
 import { CATEGORY_KEY, STATUS_LABEL } from '../data/projects';
 import { BookmarkButton } from './BookmarkButton';
 import {
@@ -20,6 +27,7 @@ interface ProjectCardProps {
 export function ProjectCard({ project, syncedAt }: ProjectCardProps) {
   const status = getProjectStatus(project.stats, syncedAt);
   const categoryKey = CATEGORY_KEY[project.category];
+  const missingLicense = !project.stats.license;
   const detailPath = `/?project=${encodeURIComponent(project.repo)}`;
 
   return (
@@ -53,6 +61,29 @@ export function ProjectCard({ project, syncedAt }: ProjectCardProps) {
       <h3 className="project-name">{project.name}</h3>
       <div className="project-owner">{project.repo}</div>
       <p className="project-summary">{project.summary}</p>
+
+      {project.stats.archived || missingLicense ? (
+        <div className="project-badges">
+          {project.stats.archived ? (
+            <span
+              className="project-badge project-badge-archived"
+              title="This repository is archived on GitHub"
+            >
+              <Archive size={12} aria-hidden="true" />
+              Archived
+            </span>
+          ) : null}
+          {missingLicense ? (
+            <span
+              className="project-badge project-badge-license"
+              title="GitHub did not find a license for this repository"
+            >
+              <AlertCircle size={12} aria-hidden="true" />
+              No license
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="project-tags">
         <span className="tag tag-version">{project.version}</span>

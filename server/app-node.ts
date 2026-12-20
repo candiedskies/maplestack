@@ -9,6 +9,7 @@ import type { AppEnv } from './app-env.ts';
 import type { AppConfig } from './config-shared.ts';
 import { openDatabase, type NodeDatabase } from './db.ts';
 import type { ProjectDiscovery } from './github-discovery.ts';
+import type { ProjectStatsRefresher } from './github-stats.ts';
 import { registerNodeFrontend } from './node-frontend.ts';
 import type { Outbox } from './outbox.ts';
 
@@ -26,6 +27,7 @@ export function createApp(
   db: NodeDatabase;
   outbox: Outbox;
   discovery: ProjectDiscovery;
+  stats: ProjectStatsRefresher;
 } {
   const db = openDatabase(config.databasePath);
   const registerFrontend = config.serveFrontend
@@ -36,9 +38,9 @@ export function createApp(
           resolve(options.staticRoot ?? 'dist'),
         )
     : undefined;
-  const { app, outbox, discovery } = createAppWithDatabase(config, db, {
+  const { app, outbox, discovery, stats } = createAppWithDatabase(config, db, {
     ...options,
     registerFrontend,
   });
-  return { app, db, outbox, discovery };
+  return { app, db, outbox, discovery, stats };
 }

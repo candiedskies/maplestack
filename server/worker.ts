@@ -54,6 +54,7 @@ export default {
       const { app } = createAppWithDatabase(config, db, {
         mailer: createMailer(config),
         discovery: { throttleKey: env.DB },
+        stats: { throttleKey: env.DB },
         assetFetcher: (assetRequest) => env.ASSETS.fetch(assetRequest),
         onBackground: (promise) => ctx.waitUntil(promise),
         outbox: { retryTimers: false },

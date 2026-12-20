@@ -18,12 +18,18 @@ import {
   createProjectDiscovery,
   type DiscoveryOptions,
 } from './github-discovery.ts';
+import {
+  createProjectStatsRefresher,
+  type StatsOptions,
+  type StatsRefreshSummary,
+} from './github-stats.ts';
 import type { OutboxOptions } from './outbox.ts';
+import { PROJECTS } from '../src/data/projects.ts';
 import type {
   DiscoveredProjectCandidate,
   DiscoveryScanSummary,
-  Project,
   ProjectCandidatesResponse,
+  ProjectsResponse,
 } from '../src/types.ts';
 
 const SEED_COUNT = 9;
@@ -36,6 +42,7 @@ interface TestApp {
   };
   db: ReturnType<typeof createApp>['db'];
   discovery: ReturnType<typeof createApp>['discovery'];
+  stats: ReturnType<typeof createApp>['stats'];
   sent: EmailMessage[];
   cleanup: () => void;
 }
@@ -45,6 +52,7 @@ interface SetupOptions {
   staticRoot?: string;
   outbox?: OutboxOptions;
   discovery?: DiscoveryOptions;
+  stats?: StatsOptions;
 }
 
 function setupApp(
@@ -59,18 +67,20 @@ function setupApp(
     (async (message) => {
       sent.push(message);
     });
-  const { app, db, outbox, discovery } = createApp(config, {
+  const { app, db, outbox, discovery, stats } = createApp(config, {
     mailer,
     staticRoot: options.staticRoot,
     outbox: options.outbox,
     // Keep tests off the real GitHub API unless a test injects a fake and
-    // explicitly enables automatic scans.
+    // explicitly enables automatic scans or stats refresh.
     discovery: { auto: false, ...options.discovery },
+    stats: { auto: false, ...options.stats },
   });
   return {
     app,
     db,
     discovery,
+    stats,
     sent,
     cleanup: () => {
       outbox.stop();
@@ -3433,9 +3443,12 @@ test('GitHub discovery scans, dedupes and feeds the admin review queue', async (
       '198.51.100.204',
     ).request('/api/projects');
     assert.equal(publicBefore.status, 200);
-    assert.deepEqual(await readJson<{ projects: Project[] }>(publicBefore), {
-      projects: [],
-    });
+    const publicBeforeBody = await readJson<ProjectsResponse>(publicBefore);
+    assert.equal(publicBeforeBody.statsUpdatedAt, null);
+    assert.deepEqual(
+      publicBeforeBody.projects.map((project) => project.repo),
+      PROJECTS.map((project) => project.repo),
+    );
     assert.equal(
       (await owner.request('/api/admin/project-candidates')).status,
       403,
@@ -3535,9 +3548,11 @@ test('GitHub discovery scans, dedupes and feeds the admin review queue', async (
       '/api/projects',
     );
     assert.equal(publicAfter.status, 200);
-    const publicBody = await readJson<{ projects: Project[] }>(publicAfter);
-    assert.equal(publicBody.projects.length, 1);
-    const live = publicBody.projects[0];
+    const publicBody = await readJson<ProjectsResponse>(publicAfter);
+    assert.equal(publicBody.projects.length, PROJECTS.length + 1);
+    const live = publicBody.projects.find(
+      (project) => project.repo === 'acme/maple-wz-tool',
+    );
     assert.ok(live, 'expected one approved discovered project');
     assert.equal(live.repo, 'acme/maple-wz-tool');
     assert.equal(live.category, 'Library');
@@ -3615,10 +3630,16 @@ test('GitHub discovery scans, dedupes and feeds the admin review queue', async (
       { method: 'PATCH', body: { status: 'rejected' } },
     );
     assert.equal(removed.status, 200);
-    const publicEmpty = await readJson<{ projects: Project[] }>(
+    const publicEmpty = await readJson<ProjectsResponse>(
       await createClient(app, BASE, '198.51.100.206').request('/api/projects'),
     );
-    assert.deepEqual(publicEmpty.projects, []);
+    assert.equal(publicEmpty.projects.length, PROJECTS.length);
+    assert.equal(
+      publicEmpty.projects.some(
+        (project) => project.repo === 'acme/maple-wz-tool',
+      ),
+      false,
+    );
     assert.deepEqual(
       (
         await readJson<AccountStateShape>(
@@ -3825,7 +3846,391 @@ test('manual GitHub scan returns 502 on rate limit and releases the lock', async
   }
 });
 
-test('D1 bootstrap adds the discovery table to an existing database', async () => {
+test('GitHub stats refresh caches repo stats and returns them from /api/projects', async () => {
+  const nowMs = Date.parse('2026-12-20T12:00:00.000Z');
+  const archivedRepo = PROJECTS.find((project) => project.stats.archived);
+  assert.ok(archivedRepo, 'expected an archived curated project');
+  const noLicenseRepo = PROJECTS.find(
+    (project) => !project.stats.license && !project.stats.archived,
+  );
+  assert.ok(noLicenseRepo, 'expected a curated project without a license');
+  const discoveredRepo = 'acme/maple-wz-tool';
+
+  const { fetchImpl, calls } = fakeGitHubFetch((url) => {
+    const repo = decodeURIComponent(url.pathname.replace(/^\/repos\//, ''));
+    let body: Record<string, unknown>;
+    if (repo === archivedRepo.repo) {
+      body = {
+        stargazers_count: 777,
+        forks_count: 8,
+        open_issues_count: 9,
+        language: 'Lua',
+        license: { spdx_id: 'MIT' },
+        created_at: '2024-01-01T00:00:00Z',
+        pushed_at: '2026-12-19T00:00:00Z',
+        archived: true,
+        homepage: 'https://example.com/archived',
+      };
+    } else if (repo === noLicenseRepo.repo) {
+      body = {
+        stargazers_count: 321,
+        forks_count: 4,
+        open_issues_count: 2,
+        language: 'C#',
+        license: null,
+        created_at: '2024-02-01T00:00:00Z',
+        pushed_at: '2026-12-18T00:00:00Z',
+        archived: false,
+        homepage: '',
+      };
+    } else if (repo === discoveredRepo) {
+      body = {
+        stargazers_count: 99,
+        forks_count: 12,
+        open_issues_count: 3,
+        language: 'TypeScript',
+        license: { spdx_id: 'Apache-2.0' },
+        created_at: '2025-01-02T00:00:00Z',
+        pushed_at: '2026-12-17T00:00:00Z',
+        archived: true,
+        homepage: 'https://wz.example.com',
+      };
+    } else {
+      body = {
+        stargazers_count: 1000,
+        forks_count: 100,
+        open_issues_count: 10,
+        language: 'Java',
+        license: { spdx_id: 'MIT' },
+        created_at: '2024-01-01T00:00:00Z',
+        pushed_at: '2026-12-19T00:00:00Z',
+        archived: false,
+        homepage: 'https://example.com',
+      };
+    }
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+
+  const { app, db, stats, cleanup } = setupApp(
+    {},
+    {
+      stats: {
+        fetchImpl,
+        now: () => nowMs,
+        auto: false,
+        intervalMs: 12 * 60 * 60 * 1000,
+        maxReposPerRun: 40,
+        token: 'gh-stats-token',
+      },
+    },
+  );
+  try {
+    db.prepare(
+      `INSERT INTO project_candidates (
+        id, repo, repo_key, name, category, version, summary, why,
+        good_for, tags, topics, language, license, stars, forks, issues,
+        homepage, repo_created_at, pushed_at, archived, status,
+        discovered_at, reviewed_at, reviewed_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, NULL)`,
+    ).run(
+      'cand-wz',
+      discoveredRepo,
+      discoveredRepo,
+      'Maple WZ Tool',
+      'Developer tool',
+      'WZ toolkit',
+      'A MapleStory WZ archive editor for custom client data.',
+      'It makes WZ edits easier.',
+      '["WZ editing"]',
+      '["GitHub find"]',
+      '["maplestory"]',
+      'C#',
+      'MIT',
+      42,
+      3,
+      1,
+      'https://example.com',
+      '2025-01-02T00:00:00.000Z',
+      '2026-12-01T00:00:00.000Z',
+      0,
+      nowMs - 10_000,
+      nowMs - 5_000,
+    );
+
+    const before = await readJson<ProjectsResponse>(
+      await createClient(app, BASE, '198.51.100.230').request('/api/projects'),
+    );
+    assert.equal(before.statsUpdatedAt, null);
+    assert.equal(before.projects.length, PROJECTS.length + 1);
+    const beforeDiscovery = before.projects.find(
+      (project) => project.repo === discoveredRepo,
+    );
+    assert.equal(beforeDiscovery?.stats.stars, 42);
+    assert.equal(beforeDiscovery?.stats.license, 'MIT');
+
+    const summary = await stats.runIfDue();
+    assert.ok(summary);
+    assert.equal(summary.status, 'ok');
+    assert.equal(summary.considered, PROJECTS.length + 1);
+    assert.equal(summary.refreshed, PROJECTS.length + 1);
+    assert.equal(summary.failed, 0);
+    assert.equal(calls.length, PROJECTS.length + 1);
+    assert.ok(
+      calls.every(
+        (call) =>
+          call.url.origin === 'https://api.github.com' &&
+          call.url.pathname.startsWith('/repos/') &&
+          call.headers.get('authorization') === 'Bearer gh-stats-token',
+      ),
+    );
+
+    const stored = db
+      .prepare(
+        'SELECT stars, archived, license, fetched_at FROM project_stats WHERE repo_key = ?',
+      )
+      .get(archivedRepo.repo.toLowerCase()) as {
+      stars: number;
+      archived: number;
+      license: string | null;
+      fetched_at: number;
+    };
+    assert.deepEqual(
+      { ...stored },
+      {
+        stars: 777,
+        archived: 1,
+        license: 'MIT',
+        fetched_at: nowMs,
+      },
+    );
+
+    const after = await readJson<ProjectsResponse>(
+      await createClient(app, BASE, '198.51.100.231').request('/api/projects'),
+    );
+    assert.equal(after.statsUpdatedAt, new Date(nowMs).toISOString());
+    const archived = after.projects.find(
+      (project) => project.repo === archivedRepo.repo,
+    );
+    assert.deepEqual(archived?.stats, {
+      stars: 777,
+      forks: 8,
+      issues: 9,
+      language: 'Lua',
+      license: 'MIT',
+      createdAt: '2024-01-01T00:00:00.000Z',
+      pushedAt: '2026-12-19T00:00:00.000Z',
+      archived: true,
+      homepage: 'https://example.com/archived',
+    });
+    const missing = after.projects.find(
+      (project) => project.repo === noLicenseRepo.repo,
+    );
+    assert.equal(missing?.stats.stars, 321);
+    assert.equal(missing?.stats.license, null);
+    assert.equal(missing?.stats.homepage, null);
+    assert.equal(missing?.stats.archived, false);
+
+    const discovery = after.projects.find(
+      (project) => project.repo === discoveredRepo,
+    );
+    assert.deepEqual(discovery?.stats, {
+      stars: 99,
+      forks: 12,
+      issues: 3,
+      language: 'TypeScript',
+      license: 'Apache-2.0',
+      createdAt: '2025-01-02T00:00:00.000Z',
+      pushedAt: '2026-12-17T00:00:00.000Z',
+      archived: true,
+      homepage: 'https://wz.example.com/',
+    });
+
+    const lastScan = await stats.getLastScan();
+    assert.equal(lastScan?.status, 'ok');
+    assert.equal(lastScan?.refreshed, PROJECTS.length + 1);
+  } finally {
+    cleanup();
+  }
+});
+
+test('GitHub stats refresh runs on a schedule and keeps old stats on errors', async () => {
+  const firstRunAt = Date.parse('2026-12-20T00:00:00.000Z');
+  let nowMs = firstRunAt;
+  const intervalMs = 12 * 60 * 60 * 1000;
+  let mode: 'ok' | 'error' = 'ok';
+  const { fetchImpl, calls } = fakeGitHubFetch(() => {
+    if (mode === 'error') {
+      return new Response('{}', {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        stargazers_count: 9001,
+        forks_count: 11,
+        open_issues_count: 5,
+        language: 'Lua',
+        license: { spdx_id: 'MIT' },
+        created_at: '2024-01-01T00:00:00Z',
+        pushed_at: '2026-12-19T00:00:00Z',
+        archived: false,
+        homepage: 'https://example.com',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  });
+  const background: Promise<unknown>[] = [];
+  const { app, db, stats, cleanup } = setupApp(
+    {},
+    {
+      stats: {
+        fetchImpl,
+        now: () => nowMs,
+        auto: true,
+        intervalMs,
+        maxReposPerRun: 2,
+        onBackground: (promise) => {
+          background.push(promise);
+        },
+      },
+    },
+  );
+  try {
+    assert.equal(stats.auto, true);
+    stats.kick();
+    const firstTask = background.shift();
+    assert.ok(firstTask, 'expected a background stats refresh');
+    const first = (await firstTask) as StatsRefreshSummary | null;
+    assert.ok(first);
+    assert.equal(first.status, 'ok');
+    assert.equal(first.considered, 2);
+    assert.equal(first.refreshed, 2);
+    assert.equal(first.failed, 0);
+    assert.equal(calls.length, 2);
+    const fetchedLower = new Set(
+      calls.map((call) =>
+        decodeURIComponent(
+          call.url.pathname.replace(/^\/repos\//, ''),
+        ).toLowerCase(),
+      ),
+    );
+    assert.equal(fetchedLower.size, 2);
+
+    stats.kick();
+    assert.equal(background.length, 0);
+    assert.equal(await stats.runIfDue(), null);
+    assert.equal(calls.length, 2);
+
+    const firstCatalog = await readJson<ProjectsResponse>(
+      await createClient(app, BASE, '198.51.100.232').request('/api/projects'),
+    );
+    assert.equal(
+      firstCatalog.statsUpdatedAt,
+      new Date(firstRunAt).toISOString(),
+    );
+    const refreshedProject = firstCatalog.projects.find((project) =>
+      fetchedLower.has(project.repo.toLowerCase()),
+    );
+    assert.equal(refreshedProject?.stats.stars, 9001);
+    assert.equal(refreshedProject?.stats.language, 'Lua');
+    const untouched = PROJECTS.find(
+      (project) => !fetchedLower.has(project.repo.toLowerCase()),
+    );
+    assert.ok(untouched, 'expected an unrefreshed curated project');
+    const untouchedProject = firstCatalog.projects.find(
+      (project) => project.repo === untouched.repo,
+    );
+    assert.deepEqual(untouchedProject?.stats, untouched.stats);
+    assert.equal(background.length, 0);
+
+    nowMs += intervalMs - 1;
+    assert.equal(await stats.runIfDue(), null);
+    assert.equal(calls.length, 2);
+
+    nowMs += 1;
+    mode = 'error';
+    stats.kick();
+    const failedTask = background.shift();
+    assert.ok(failedTask, 'expected the due refresh to run');
+    const failed = (await failedTask) as StatsRefreshSummary | null;
+    assert.ok(failed);
+    assert.equal(failed.status, 'error');
+    assert.equal(failed.refreshed, 0);
+    assert.equal(failed.failed, 2);
+    assert.match(failed.error ?? '', /rate limit/i);
+    assert.equal(calls.length, 4);
+    const lastScan = await stats.getLastScan();
+    assert.equal(lastScan?.status, 'error');
+    assert.match(lastScan?.error ?? '', /rate limit/i);
+    const lock = db
+      .prepare("SELECT value FROM site_settings WHERE key = 'stats_lock'")
+      .get() as { value: string };
+    assert.equal(Number(lock.value), 0);
+
+    const afterError = await readJson<ProjectsResponse>(
+      await createClient(app, BASE, '198.51.100.233').request('/api/projects'),
+    );
+    assert.equal(afterError.statsUpdatedAt, new Date(firstRunAt).toISOString());
+    const keptProject = afterError.projects.find((project) =>
+      fetchedLower.has(project.repo.toLowerCase()),
+    );
+    assert.equal(keptProject?.stats.stars, 9001);
+    assert.equal(background.length, 0);
+
+    nowMs += intervalMs;
+    mode = 'ok';
+    const next = await stats.runIfDue();
+    assert.ok(next);
+    assert.equal(next.status, 'ok');
+    assert.equal(next.refreshed, 2);
+    assert.equal(calls.length, 6);
+    const rowCount = db
+      .prepare('SELECT COUNT(*) AS count FROM project_stats')
+      .get() as { count: number };
+    assert.equal(rowCount.count, 4);
+
+    // Fresh instances sharing a throttleKey (like Worker requests in one
+    // isolate) skip repeated background kicks within the throttle window.
+    const throttleKey = {};
+    const throttledBackground: Promise<unknown>[] = [];
+    const workerA = createProjectStatsRefresher(db, {
+      fetchImpl,
+      now: () => nowMs,
+      auto: true,
+      intervalMs,
+      maxReposPerRun: 2,
+      throttleKey,
+      onBackground: (promise) => {
+        throttledBackground.push(promise);
+      },
+    });
+    const workerB = createProjectStatsRefresher(db, {
+      fetchImpl,
+      now: () => nowMs,
+      auto: true,
+      intervalMs,
+      maxReposPerRun: 2,
+      throttleKey,
+      onBackground: (promise) => {
+        throttledBackground.push(promise);
+      },
+    });
+    workerA.kick();
+    assert.equal(throttledBackground.length, 1);
+    await throttledBackground.shift();
+    workerB.kick();
+    assert.equal(throttledBackground.length, 0);
+    assert.equal(calls.length, 6);
+  } finally {
+    cleanup();
+  }
+});
+
+test('D1 bootstrap adds the project tables to an existing database', async () => {
   const executed: string[] = [];
   const d1: D1Like = {
     prepare(sql: string): D1PreparedLike {
@@ -3834,7 +4239,9 @@ test('D1 bootstrap adds the discovery table to an existing database', async () =
           return this;
         },
         async first<T>() {
-          if (sql.includes('sqlite_master')) return { count: 1 } as T;
+          // Simulate an older database that has site_settings and
+          // project_candidates but not project_stats yet.
+          if (sql.includes('sqlite_master')) return { count: 2 } as T;
           if (sql.includes('FROM servers')) return { found: 1 } as T;
           return null;
         },

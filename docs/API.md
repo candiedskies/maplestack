@@ -61,7 +61,7 @@ Runs a cheap database query (`SELECT 1` on SQLite or D1).
 
 ### `GET /api/projects`
 
-Public, no auth. Returns `{ "projects": Project[] }` for GitHub discoveries staff approved, newest review first. Curated projects in `src/data/projects.ts` are not repeated here; the frontend merges both lists and drops any duplicate repository. Each project has the same fields as the curated catalog: `repo`, `name`, `category`, `version`, `summary`, `why`, `goodFor`, `tags`, `id`, `owner` and `stats` (`stars`, `forks`, `issues`, `language`, `license`, `createdAt`, `pushedAt`, `archived`, `homepage`). The snapshot comes from the scan; users can still refresh stats in the browser with GitHub sync. Rejected or pending discoveries are not included.
+Public, no auth. Returns `{ "projects": Project[], "statsUpdatedAt": string | null }`. The list has all 32 curated projects in `src/data/projects.ts` order, then GitHub discoveries staff approved, newest review first. Each project has `repo`, `name`, `category`, `version`, `summary`, `why`, `goodFor`, `tags`, `id`, `owner` and `stats` (`stars`, `forks`, `issues`, `language`, `license`, `createdAt`, `pushedAt`, `archived`, `homepage`). Stats come from the `project_stats` cache when a row exists; otherwise curated projects use the bundled `src/data/repoStats.json` snapshot and discoveries use the scan values. `statsUpdatedAt` is the newest cached `fetched_at` value, or `null` before the first refresh. Rejected or pending discoveries are not included. The Projects page also keeps a manual **Sync GitHub** browser refresh.
 
 ### `GET /api/toplist`
 
@@ -582,6 +582,15 @@ Body: `{ "hidden": true }` or `{ "hidden": false }`.
 - A lease stored in `site_settings` (`discovery_lock`, 10-minute expiry) prevents overlapping scans across isolates. Last attempt and last summary are stored in `site_settings` (`discovery_last_attempt_at`, `discovery_last_scan`).
 - Queries search GitHub for `topic:maplestory`, `topic:maple-story`, `maplestory in:name,description` and `"maple story" in:name,description` with 30 results each and an 8-second timeout per request. Results are deduplicated by lowercase `owner/name`, filtered for relevance, marked new candidates as `pending` and capped at 24 new candidates per scan. The scanner guesses a category, version, summary, tags and "good for" list; staff can change the category before adding.
 - Partial query failures keep successful results; if every query fails the scan is recorded as `error` with a short message (no tokens or remote response bodies).
+
+## Project stats cache and refresh
+
+- `GET /api/projects` merges cached stats from the `project_stats` table (keyed by lowercase `repo_key`) over curated snapshot values and discovery scan stats. Each refresh stores stars, forks, open issues, language, license, homepage, creation time, last push, archived state and `fetched_at`.
+- In production, a due refresh runs every 12 hours in the background of API requests other than `/api/health` through `ctx.waitUntil` on Workers or a detached promise on Node. It refreshes up to 20 stale repositories per run, oldest `fetched_at` first, in waves of 4 concurrent GitHub `GET /repos/{owner}/{repo}` requests with a 5-second timeout each. The first request after the interval starts the run; a site with no API traffic does not refresh. Automatic refresh is off in tests and development.
+- A lease in `site_settings` (`stats_lock`, 10-minute expiry) prevents overlapping runs across isolates. Last attempt and last summary (`ok`, `partial` or `error`) are stored in `site_settings` (`stats_last_attempt_at`, `stats_last_scan`).
+- Successful repositories are saved as each wave finishes. A failed repository keeps its old cached row (or the snapshot/candidate fallback stats) and is retried on a later run. A `403` or `429` response stops the run early and records the error summary. Tokens and remote response bodies are never logged.
+- Without `GITHUB_TOKEN`, GitHub allows 60 core API requests per hour; a run uses at most 20 requests plus any discovery search requests. A token raises the limit. The token is sent only to `https://api.github.com`.
+- `statsUpdatedAt` lets the Projects page show when server stats last changed. If a visitor's browser cache (from manual **Sync GitHub**) is newer, the page keeps those local values until the next server refresh is newer.
 
 ## Production static hosting
 
