@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -282,6 +283,7 @@ export function AccountPage() {
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
   const analyticsRequest = useRef(0);
   const analyticsController = useRef<AbortController | null>(null);
+  const authFormRef = useRef<HTMLFormElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const resetPasswordRef = useRef<HTMLInputElement>(null);
@@ -408,6 +410,15 @@ export function AccountPage() {
       return true;
     }
     return false;
+  }
+
+  function handleTabEnter(
+    event: KeyboardEvent<HTMLButtonElement>,
+    mode: 'login' | 'register',
+  ) {
+    if (event.key !== 'Enter' || authMode !== mode) return;
+    event.preventDefault();
+    authFormRef.current?.requestSubmit();
   }
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
@@ -1047,12 +1058,13 @@ export function AccountPage() {
                       aria-pressed={authMode !== 'register'}
                       aria-disabled={authBusy ? 'true' : undefined}
                       onClick={() => {
-                        if (authBusy) return;
+                        if (authBusy || authMode === 'login') return;
                         setAuthMode('login');
                         setPassword('');
                         setAuthError(null);
                         setAuthNotice(null);
                       }}
+                      onKeyDown={(event) => handleTabEnter(event, 'login')}
                     >
                       Sign in
                     </button>
@@ -1062,18 +1074,24 @@ export function AccountPage() {
                       aria-pressed={authMode === 'register'}
                       aria-disabled={authBusy ? 'true' : undefined}
                       onClick={() => {
-                        if (authBusy) return;
+                        if (authBusy || authMode === 'register') return;
                         setAuthMode('register');
                         setPassword('');
                         setAuthError(null);
                         setAuthNotice(null);
                       }}
+                      onKeyDown={(event) => handleTabEnter(event, 'register')}
                     >
                       Create account
                     </button>
                   </div>
 
-                  <form className="auth-form" onSubmit={handleAuth} noValidate>
+                  <form
+                    ref={authFormRef}
+                    className="auth-form"
+                    onSubmit={handleAuth}
+                    noValidate
+                  >
                     {authError ? (
                       <p className="form-alert" id="auth-error" role="alert">
                         {authError.text}
