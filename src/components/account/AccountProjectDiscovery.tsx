@@ -19,6 +19,7 @@ import type {
   ProjectCandidateCounts,
   ProjectCandidateStatus,
   ProjectCategory,
+  StatsRefreshSummary,
 } from '../../types';
 
 const STATUS_FILTERS: ProjectCandidateStatus[] = [
@@ -31,6 +32,12 @@ const STATUS_LABEL: Record<ProjectCandidateStatus, string> = {
   pending: 'Pending',
   approved: 'Added',
   rejected: 'Ignored',
+};
+
+const STATS_STATUS_LABEL: Record<StatsRefreshSummary['status'], string> = {
+  ok: 'OK',
+  partial: 'Partial',
+  error: 'Failed',
 };
 
 interface AccountProjectDiscoveryProps {
@@ -56,6 +63,9 @@ export function AccountProjectDiscovery({
     rejected: 0,
   });
   const [scan, setScan] = useState<DiscoveryScanSummary | null>(null);
+  const [statsRefresh, setStatsRefresh] = useState<StatsRefreshSummary | null>(
+    null,
+  );
   const [intervalHours, setIntervalHours] = useState(12);
   const [hasToken, setHasToken] = useState(false);
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(
@@ -85,6 +95,7 @@ export function AccountProjectDiscovery({
       setCandidates(result.candidates);
       setCounts(result.counts);
       setScan(result.scan);
+      setStatsRefresh(result.statsRefresh);
       setIntervalHours(result.intervalHours);
       setHasToken(result.hasToken);
       setCategories(
@@ -232,6 +243,33 @@ export function AccountProjectDiscovery({
           {counts.pending} pending · {counts.approved} added · {counts.rejected}{' '}
           ignored
         </span>
+      </div>
+
+      <div
+        className={`discovery-status stats-refresh-status${
+          statsRefresh?.error ? ' has-error' : ''
+        }`}
+      >
+        <span>
+          <strong>GitHub stats refresh:</strong>{' '}
+          {statsRefresh
+            ? `${formatDate(statsRefresh.at, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })} · ${STATS_STATUS_LABEL[statsRefresh.status]} · ${
+                statsRefresh.refreshed
+              } refreshed, ${statsRefresh.failed} failed of ${
+                statsRefresh.considered
+              } considered.`
+            : 'No refresh yet. The first refresh runs automatically after an API request.'}
+        </span>
+        {statsRefresh?.error ? (
+          <span className="stats-refresh-error">
+            Error: {statsRefresh.error}
+          </span>
+        ) : null}
       </div>
 
       {!hasToken ? (

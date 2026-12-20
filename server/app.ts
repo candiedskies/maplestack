@@ -2089,11 +2089,15 @@ export function createAppWithDatabase(
       : await db.all<ProjectCandidateRow>(
           'SELECT * FROM project_candidates ORDER BY discovered_at DESC, id DESC',
         );
-    const scan = await discovery.getLastScan();
+    const [scan, statsRefresh] = await Promise.all([
+      discovery.getLastScan(),
+      stats.getLastScan(),
+    ]);
     return c.json({
       candidates: rows.map(rowToProjectCandidate),
       counts,
       scan,
+      statsRefresh,
       intervalHours: Math.max(1, Math.round(discovery.intervalMs / HOUR_MS)),
       hasToken: discovery.hasToken,
     });

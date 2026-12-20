@@ -19,6 +19,7 @@ import {
   type DiscoveryOptions,
 } from './github-discovery.ts';
 import {
+  STATS_RATE_LIMIT_RETRY_MS,
   createProjectStatsRefresher,
   type StatsOptions,
   type StatsRefreshSummary,
@@ -4225,6 +4226,166 @@ test('GitHub stats refresh runs on a schedule and keeps old stats on errors', as
     workerB.kick();
     assert.equal(throttledBackground.length, 0);
     assert.equal(calls.length, 6);
+  } finally {
+    cleanup();
+  }
+});
+
+test('GitHub stats refresh retries a rate-limited run after the shorter window', async () => {
+  const firstRunAt = Date.parse('2026-12-20T00:00:00.000Z');
+  let nowMs = firstRunAt;
+  const intervalMs = 12 * 60 * 60 * 1000;
+  let mode: 'rate-limit' | 'ok' = 'rate-limit';
+  const { fetchImpl, calls } = fakeGitHubFetch(() => {
+    if (mode === 'rate-limit') {
+      return new Response('{}', {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        stargazers_count: 4321,
+        forks_count: 21,
+        open_issues_count: 7,
+        language: 'Java',
+        license: { spdx_id: 'MIT' },
+        created_at: '2024-01-01T00:00:00Z',
+        pushed_at: '2026-12-19T00:00:00Z',
+        archived: false,
+        homepage: 'https://example.com',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  });
+  const { app, db, sent, stats, cleanup } = setupApp(
+    { adminEmails: ['admin@example.com'] },
+    {
+      stats: {
+        fetchImpl,
+        now: () => nowMs,
+        auto: false,
+        intervalMs,
+        maxReposPerRun: 2,
+      },
+    },
+  );
+  try {
+    const admin = createClient(app, BASE, '198.51.100.240');
+    await registerConfirmed(
+      admin,
+      sent,
+      'admin@example.com',
+      'Correct-Horse-Battery-9',
+      '198.51.100.241',
+    );
+    const before = await readJson<ProjectCandidatesResponse>(
+      await admin.request('/api/admin/project-candidates'),
+    );
+    assert.equal(before.statsRefresh, null);
+
+    const limited = await stats.runIfDue();
+    assert.ok(limited);
+    assert.equal(limited.status, 'error');
+    assert.equal(limited.rateLimited, true);
+    assert.equal(limited.considered, 2);
+    assert.equal(limited.refreshed, 0);
+    assert.equal(limited.failed, 2);
+    assert.match(limited.error ?? '', /rate limit/i);
+    assert.equal(calls.length, 2);
+    assert.equal(
+      (
+        db.prepare('SELECT COUNT(*) AS count FROM project_stats').get() as {
+          count: number;
+        }
+      ).count,
+      0,
+    );
+
+    const afterLimit = await readJson<ProjectCandidatesResponse>(
+      await admin.request('/api/admin/project-candidates'),
+    );
+    assert.equal(afterLimit.statsRefresh?.status, 'error');
+    assert.equal(afterLimit.statsRefresh?.rateLimited, true);
+    assert.match(afterLimit.statsRefresh?.error ?? '', /rate limit/i);
+    assert.equal(
+      afterLimit.statsRefresh?.at,
+      new Date(firstRunAt).toISOString(),
+    );
+
+    // Simulate a summary saved before the rateLimited flag existed.
+    db.prepare('UPDATE site_settings SET value = ? WHERE key = ?').run(
+      JSON.stringify({
+        at: new Date(firstRunAt).toISOString(),
+        status: 'error',
+        considered: 2,
+        refreshed: 0,
+        failed: 2,
+        error:
+          'GitHub rate limit reached. Try again later or set GITHUB_TOKEN.',
+      }),
+      'stats_last_scan',
+    );
+    const legacy = await readJson<ProjectCandidatesResponse>(
+      await admin.request('/api/admin/project-candidates'),
+    );
+    assert.equal(legacy.statsRefresh?.rateLimited, true);
+    assert.match(legacy.statsRefresh?.error ?? '', /rate limit/i);
+
+    nowMs += STATS_RATE_LIMIT_RETRY_MS - 1;
+    assert.equal(await stats.runIfDue(), null);
+    assert.equal(calls.length, 2);
+
+    nowMs += 1;
+    mode = 'ok';
+    const retried = await stats.runIfDue();
+    assert.ok(retried);
+    assert.equal(retried.status, 'ok');
+    assert.equal(retried.rateLimited, undefined);
+    assert.equal(retried.considered, 2);
+    assert.equal(retried.refreshed, 2);
+    assert.equal(retried.failed, 0);
+    assert.equal(calls.length, 4);
+    assert.equal(
+      (
+        db.prepare('SELECT COUNT(*) AS count FROM project_stats').get() as {
+          count: number;
+        }
+      ).count,
+      2,
+    );
+
+    const afterRetry = await readJson<ProjectCandidatesResponse>(
+      await admin.request('/api/admin/project-candidates'),
+    );
+    assert.equal(afterRetry.statsRefresh?.status, 'ok');
+    assert.equal(afterRetry.statsRefresh?.refreshed, 2);
+    assert.equal(afterRetry.statsRefresh?.error, undefined);
+    assert.equal(afterRetry.statsRefresh?.rateLimited, undefined);
+
+    nowMs += STATS_RATE_LIMIT_RETRY_MS;
+    assert.equal(await stats.runIfDue(), null);
+    assert.equal(calls.length, 4);
+
+    // Other failures still wait the full 12-hour interval.
+    db.prepare('UPDATE site_settings SET value = ? WHERE key = ?').run(
+      String(nowMs),
+      'stats_last_attempt_at',
+    );
+    db.prepare('UPDATE site_settings SET value = ? WHERE key = ?').run(
+      JSON.stringify({
+        at: new Date(nowMs).toISOString(),
+        status: 'error',
+        considered: 2,
+        refreshed: 0,
+        failed: 2,
+        error: 'GitHub stats request failed (500).',
+      }),
+      'stats_last_scan',
+    );
+    nowMs += STATS_RATE_LIMIT_RETRY_MS;
+    assert.equal(await stats.runIfDue(), null);
+    assert.equal(calls.length, 4);
   } finally {
     cleanup();
   }

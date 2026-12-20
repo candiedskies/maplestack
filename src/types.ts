@@ -234,6 +234,16 @@ export interface DiscoveryScanSummary {
   error?: string;
 }
 
+export interface StatsRefreshSummary {
+  at: string;
+  status: 'ok' | 'partial' | 'error';
+  considered: number;
+  refreshed: number;
+  failed: number;
+  error?: string;
+  rateLimited?: boolean;
+}
+
 export interface ProjectCandidateCounts {
   pending: number;
   approved: number;
@@ -244,6 +254,7 @@ export interface ProjectCandidatesResponse {
   candidates: DiscoveredProjectCandidate[];
   counts: ProjectCandidateCounts;
   scan: DiscoveryScanSummary | null;
+  statsRefresh: StatsRefreshSummary | null;
   intervalHours: number;
   hasToken: boolean;
 }

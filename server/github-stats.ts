@@ -9,6 +9,7 @@ import {
 import { logError, logInfo } from './log.ts';
 
 export const STATS_INTERVAL_MS = 12 * 60 * 60 * 1000;
+export const STATS_RATE_LIMIT_RETRY_MS = 15 * 60 * 1000;
 export const STATS_LEASE_MS = 10 * 60 * 1000;
 export const DEFAULT_STATS_MAX_REPOS_PER_RUN = 20;
 
@@ -41,6 +42,7 @@ export interface StatsRefreshSummary {
   refreshed: number;
   failed: number;
   error?: string;
+  rateLimited?: boolean;
 }
 
 export interface StatsOptions {
@@ -175,6 +177,10 @@ function parseSummary(value: string | undefined): StatsRefreshSummary | null {
     ) {
       return null;
     }
+    // Old summaries store the rate-limit error but not the flag.
+    const rateLimited =
+      parsed.rateLimited === true ||
+      (typeof parsed.error === 'string' && /rate limit/i.test(parsed.error));
     return {
       at: parsed.at,
       status: parsed.status,
@@ -182,6 +188,7 @@ function parseSummary(value: string | undefined): StatsRefreshSummary | null {
       refreshed: Number(parsed.refreshed) || 0,
       failed: Number(parsed.failed) || 0,
       ...(typeof parsed.error === 'string' ? { error: parsed.error } : {}),
+      ...(rateLimited ? { rateLimited: true } : {}),
     };
   } catch {
     return null;
@@ -492,6 +499,7 @@ export function createProjectStatsRefresher(
       refreshed,
       failed,
       ...(firstError ? { error: firstError } : {}),
+      ...(rateLimited ? { rateLimited: true } : {}),
     };
     if (rateLimited) {
       logError({
@@ -546,15 +554,19 @@ export function createProjectStatsRefresher(
     }
   }
 
+  async function getLastScan(): Promise<StatsRefreshSummary | null> {
+    return parseSummary(await getSetting(LAST_SCAN_KEY));
+  }
+
   async function runIfDueInner(): Promise<StatsRefreshSummary | null> {
     const now = clock();
     const lastAttempt = Number((await getSetting(LAST_ATTEMPT_KEY)) ?? 0);
-    if (
-      Number.isFinite(lastAttempt) &&
-      lastAttempt > 0 &&
-      now - lastAttempt < intervalMs
-    ) {
-      return null;
+    if (Number.isFinite(lastAttempt) && lastAttempt > 0) {
+      const lastScan = await getLastScan();
+      const waitMs = lastScan?.rateLimited
+        ? Math.min(STATS_RATE_LIMIT_RETRY_MS, intervalMs)
+        : intervalMs;
+      if (now - lastAttempt < waitMs) return null;
     }
     if (!(await claimLease(now))) return null;
     return executeRefresh(now);
@@ -590,8 +602,6 @@ export function createProjectStatsRefresher(
       else void task;
     },
     runIfDue,
-    async getLastScan() {
-      return parseSummary(await getSetting(LAST_SCAN_KEY));
-    },
+    getLastScan,
   };
 }

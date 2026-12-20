@@ -604,7 +604,8 @@
 }
 
 [data-theme='dark'] .form-alert,
-[data-theme='dark'] .analytics-state.analytics-error {
+[data-theme='dark'] .analytics-state.analytics-error,
+[data-theme='dark'] .stats-refresh-status.has-error {
   border-color: rgba(255, 143, 112, 0.4);
   background: rgba(255, 135, 72, 0.12);
   color: #ffb7a1;
