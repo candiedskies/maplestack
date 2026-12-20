@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, type BrowserContext } from '@playwright/test';
 
 export const BASE_URL = 'http://127.0.0.1:4173';
 export const E2E_MAIL_SINK = join(tmpdir(), 'maplestack-e2e', 'emails.jsonl');
+export const E2E_DATABASE_PATH = join(tmpdir(), 'maplestack-e2e', 'e2e.db');
 
 export const OWNER_EMAIL = 'owner@example.com';
 export const OWNER_PASSWORD = 'Correct-Horse-Battery-9';
@@ -55,6 +57,32 @@ export function extractAuthLink(
   expect(match, `expected an ${kind} link in the email`).not.toBeNull();
   const link = match?.[0] ?? '';
   return link.startsWith('http') ? link : `${BASE_URL}${link}`;
+}
+
+export function seedStatsRefreshRateLimitError(): void {
+  const db = new DatabaseSync(E2E_DATABASE_PATH);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    const setSetting = db.prepare(
+      'INSERT OR REPLACE INTO site_settings (key, value) VALUES (?, ?)',
+    );
+    setSetting.run('stats_last_attempt_at', String(Date.now()));
+    // Old saved summaries have the rate-limit error but no rateLimited flag.
+    setSetting.run(
+      'stats_last_scan',
+      JSON.stringify({
+        at: '2026-12-20T12:00:00.000Z',
+        status: 'error',
+        considered: 20,
+        refreshed: 0,
+        failed: 4,
+        error:
+          'GitHub rate limit reached. Try again later or set GITHUB_TOKEN.',
+      }),
+    );
+  } finally {
+    db.close();
+  }
 }
 
 export async function registerAndConfirmViaApi(

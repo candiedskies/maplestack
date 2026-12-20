@@ -82,7 +82,7 @@ Development defaults:
 | `npm run lint` | Runs ESLint over source, server, scripts, tests, `public/theme.js` and config files. Generated `dist/`, `dist-worker/` and `.wrangler/` are ignored. |
 | `npm run format:check` | Checks formatting with Prettier. Markdown, `public/`, build output (`dist`, `dist-worker`), `.wrangler`, backups and test reports are ignored. |
 | `npm test` / `npm run test:api` | Runs the 28 API tests with `node --test server/api.test.ts`. |
-| `npm run test:e2e` | Builds the frontend and runs 12 Playwright Chromium smoke tests with a temporary database and a JSONL fake mail sink. No real email or GitHub request is made. |
+| `npm run test:e2e` | Builds the frontend and runs 13 Playwright Chromium smoke tests with a temporary database and a JSONL fake mail sink. No real email or GitHub request is made. |
 | `npm start` | Runs the production server (`NODE_ENV=production node server/index.ts`). It serves `dist/` and the API. |
 | `npm run backup` | Writes a consistent SQLite backup with `VACUUM INTO` through `scripts/backup-db.ts`. Uses `DATABASE_PATH` and `BACKUP_DIR` (default `backups`); an optional path argument sets the output file. |
 | `npm run backup:check` | Restores a backup to a temporary path and checks integrity, foreign keys and core table counts through `scripts/restore-check.ts`. Uses an optional path argument or the newest `.db` file in `BACKUP_DIR`. |
@@ -199,8 +199,8 @@ Important production notes:
 │   └── api.test.ts       # Node API test suite (28 tests)
 ├── tests/
 │   └── e2e/
-│       ├── smoke.spec.ts      # Serial Playwright smoke flow (12 tests)
-│       ├── helpers.ts         # Mail sink reader and API sign-up helper
+│       ├── smoke.spec.ts      # Serial Playwright smoke flow (13 tests)
+│       ├── helpers.ts         # Mail sink, API sign-up and test database seed helpers
 │       └── global-teardown.ts # Removes the temporary E2E directory
 ├── src/
 │   ├── App.tsx           # Routes

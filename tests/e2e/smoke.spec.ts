@@ -7,6 +7,7 @@ import {
   STAFF_PASSWORD,
   extractAuthLink,
   registerAndConfirmViaApi,
+  seedStatsRefreshRateLimitError,
   waitForEmail,
 } from './helpers';
 
@@ -24,6 +25,7 @@ test.beforeAll(async ({ browser }) => {
   staffContext = await browser.newContext({
     viewport: { width: 1440, height: 900 },
   });
+  await registerAndConfirmViaApi(staffContext, STAFF_EMAIL, STAFF_PASSWORD);
 });
 
 test.afterAll(async () => {
@@ -282,7 +284,6 @@ test('owner can add and edit a listing', async () => {
 });
 
 test('staff can hide and restore a listing', async () => {
-  await registerAndConfirmViaApi(staffContext, STAFF_EMAIL, STAFF_PASSWORD);
   const staffPage = await staffContext.newPage();
   await staffPage.goto('/account', { waitUntil: 'networkidle' });
   await expect(
@@ -321,6 +322,35 @@ test('staff can hide and restore a listing', async () => {
   await staffPage.close();
 });
 
+test('staff sees the last GitHub stats refresh result and error', async () => {
+  seedStatsRefreshRateLimitError();
+  const staffPage = await staffContext.newPage();
+  try {
+    await staffPage.goto('/account', { waitUntil: 'networkidle' });
+    await expect(
+      staffPage.getByRole('heading', { name: 'Keep the index tidy.' }),
+    ).toBeVisible();
+
+    const discoveryPanel = staffPage.locator('.discovery-panel');
+    await expect(
+      discoveryPanel.getByRole('heading', { name: 'GitHub discoveries' }),
+    ).toBeVisible();
+    const statsStatus = discoveryPanel.locator('.stats-refresh-status');
+    await expect(statsStatus).toContainText('GitHub stats refresh:');
+    await expect(statsStatus).toContainText('Dec 20, 12:00 PM');
+    await expect(statsStatus).toContainText('Failed');
+    await expect(statsStatus).toContainText(
+      '0 refreshed, 4 failed of 20 considered.',
+    );
+    await expect(statsStatus).toHaveClass(/has-error/);
+    await expect(statsStatus.locator('.stats-refresh-error')).toHaveText(
+      'Error: GitHub rate limit reached. Try again later or set GITHUB_TOKEN.',
+    );
+  } finally {
+    await staffPage.close();
+  }
+});
+
 test('owner submits a suggestion and staff reviews it', async () => {
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Suggest a project' }).click();
@@ -344,7 +374,9 @@ test('owner submits a suggestion and staff reviews it', async () => {
 
   const staffPage = await staffContext.newPage();
   await staffPage.goto('/account', { waitUntil: 'networkidle' });
-  const moderationPanel = staffPage.locator('.moderation-panel').first();
+  const moderationPanel = staffPage.locator('.moderation-panel').filter({
+    has: staffPage.getByRole('heading', { name: 'Suggestions', exact: true }),
+  });
   const moderationCard = moderationPanel.locator('.submission-card').filter({
     has: staffPage.getByRole('heading', { name: 'E2E Maple Tool' }),
   });
