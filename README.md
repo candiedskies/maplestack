@@ -102,8 +102,9 @@ See [`.env.example`](.env.example) for annotated examples and [docs/DEPLOYMENT.m
 | `npm run typecheck` | Runs `tsc --noEmit` for client and server code. |
 | `npm run lint` | Runs ESLint over source, server, scripts, tests and config files. |
 | `npm run format:check` | Checks formatting with Prettier (Markdown, `public/` and generated folders are ignored). |
+| `npm run check:contrast` | Checks WCAG AA color contrast for light and dark theme tokens and key components (4.5:1 for text, 3:1 for UI). |
 | `npm test` | Runs the 28 Node API tests with a temporary database and fake mailer. |
-| `npm run test:e2e` | Builds the app and runs 13 Playwright Chromium smoke tests with a temporary database and fake mail sink. |
+| `npm run test:e2e` | Builds the app and runs 14 Playwright Chromium smoke tests with a temporary database and fake mail sink. |
 | `npm start` | Runs the production Node server, serving `dist/` and the API. |
 | `npm run backup` | Writes a consistent SQLite backup with `VACUUM INTO`. |
 | `npm run backup:check` | Restores a backup to a temporary path and checks integrity, foreign keys and core table counts. |
@@ -131,7 +132,8 @@ Hashed `/assets/*` files are served with immutable caching; HTML, root files and
 │                   GitHub discovery and stats jobs, API tests
 ├── public/         favicon.svg, mascot.svg, og-image.png, robots.txt, sitemap.xml,
 │                   theme.js and hero illustrations
-├── scripts/        Worker build, local E2E server, SQLite backup and restore-check
+├── scripts/        Worker build, local E2E server, SQLite backup and restore-check,
+│                   contrast check
 ├── tests/e2e/      Playwright smoke tests, helpers and teardown
 ├── deploy/         nginx and systemd examples
 ├── docs/           API reference, deployment guide, handoff notes and production plan
@@ -146,14 +148,15 @@ Hashed `/assets/*` files are served with immutable caching; HTML, root files and
 ```bash
 npm run lint
 npm run format:check
+npm run check:contrast
 npm run typecheck
 npm test          # 28 API tests
-npm run test:e2e  # 13 Playwright Chromium smoke tests
+npm run test:e2e  # 14 Playwright Chromium smoke tests
 ```
 
-The API tests use temporary databases and a fake mailer. The browser suite builds the app, starts a local E2E server with a temporary database and JSONL fake mail sink, and never calls Resend or GitHub. Use `npm start` and the [manual smoke checklist](docs/HANDOFF.md#manual-smoke-checklist-after-deployment) for a full staging check.
+The contrast check reads stylesheet imports from `src/styles.css`, parses only top-level rules (so media-query and keyframe blocks do not replace default colors), and checks 162 light and dark pairs for WCAG AA (4.5:1 for text, 3:1 for UI). It handles layered gradient backgrounds, opacity, 4/8-digit hex colors, modern `rgb()` syntax and dark-theme overrides by specificity, and fails loudly on missing selectors or unsupported color syntax. The API tests use temporary databases and a fake mailer. The browser suite builds the app, starts a local E2E server with a temporary database and JSONL fake mail sink, and never calls Resend or GitHub. Use `npm start` and the [manual smoke checklist](docs/HANDOFF.md#manual-smoke-checklist-after-deployment) for a full staging check.
 
-GitHub Actions runs on every push and pull request to `main`: `npm ci`, lint, format check, typecheck, build, API tests, Playwright Chromium browser tests and `npm audit --omit=dev`. The latest runs passed: `50719700317` for commit `f6091ef`, `50720233375` for merge commit `66114db` on `main`, and `50722882150` for README/docs commit `712bbdc` on `main`.
+GitHub Actions runs on every push and pull request to `main`: `npm ci`, lint, format check, contrast check, typecheck, build, API tests, Playwright Chromium browser tests and `npm audit --omit=dev`. The latest runs passed: `50719700317` for commit `f6091ef`, `50720233375` for merge commit `66114db`, `50722882150` for README/docs commit `712bbdc`, `50723331235` for docs commit `b8f1273`, and `50732717478` for hourly refresh commit `3668715` on `main`.
 
 ## Documentation
 

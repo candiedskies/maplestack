@@ -439,3 +439,88 @@ test('owner can delete the account and its session ends', async () => {
   const response = await page.request.get(`${BASE_URL}/api/account/state`);
   expect(response.status()).toBe(401);
 });
+
+test('skip link, reduced motion and live status regions work', async () => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.keyboard.press('Tab');
+  const skipLink = page.locator('.skip-link');
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main#main')).toBeFocused();
+  await expect(page).toHaveURL(/#main$/);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await page.evaluate(() => {
+    const pageElement = document.querySelector('.page');
+    const card = document.querySelector('.project-card');
+    if (!pageElement || !card) throw new Error('Expected page and card');
+    const pageStyle = getComputedStyle(pageElement);
+    const cardStyle = getComputedStyle(card);
+    return {
+      scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+      pageAnimation: pageStyle.animationDuration,
+      pageAnimationDelay: pageStyle.animationDelay,
+      cardTransition: cardStyle.transitionDuration,
+      cardTransitionDelay: cardStyle.transitionDelay,
+    };
+  });
+  expect(reduced.scrollBehavior).toBe('auto');
+  for (const duration of [reduced.pageAnimation, reduced.cardTransition]) {
+    for (const part of duration.split(',')) {
+      expect(parseFloat(part)).toBeLessThanOrEqual(1e-5);
+    }
+  }
+  for (const delay of [
+    reduced.pageAnimationDelay,
+    reduced.cardTransitionDelay,
+  ]) {
+    for (const part of delay.split(',')) {
+      expect(parseFloat(part)).toBe(0);
+    }
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'smooth');
+
+  let releaseAccount = () => {};
+  const accountGate = new Promise<void>((resolve) => {
+    releaseAccount = resolve;
+  });
+  await page.route('**/api/account/state', async (route) => {
+    await accountGate;
+    await route.continue();
+  });
+  await page.goto('/resources', { waitUntil: 'domcontentloaded' });
+  const progressStatus = page.locator('.path-intro [role="status"]');
+  await expect(progressStatus).toContainText('Loading your saved progress');
+  releaseAccount();
+  await expect(progressStatus).toContainText(
+    'Progress is saved in this browser',
+  );
+  await page.unroute('**/api/account/state');
+
+  let releaseToplist = () => {};
+  const toplistGate = new Promise<void>((resolve) => {
+    releaseToplist = resolve;
+  });
+  await page.route('**/api/toplist', async (route) => {
+    await toplistGate;
+    await route.continue();
+  });
+  await page.goto('/toplist', { waitUntil: 'domcontentloaded' });
+  const loading = page.locator('.table-state[role="status"]');
+  await expect(loading).toContainText('Loading the top list');
+  releaseToplist();
+  await expect(page.locator('[role="table"]')).toBeVisible();
+  await page.unroute('**/api/toplist');
+
+  await page
+    .getByRole('button', { name: /^Vote for / })
+    .first()
+    .click();
+  const toast = page.locator('.toast');
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute('role', 'status');
+  await expect(toast).toHaveAttribute('aria-live', 'polite');
+  await expect(toast).toContainText('Vote counted for');
+});

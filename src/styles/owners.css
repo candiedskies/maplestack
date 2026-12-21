@@ -624,11 +624,6 @@
   background: var(--panel);
 }
 
-.analytics-table-wrap:focus-visible {
-  outline: 3px solid var(--orange);
-  outline-offset: 2px;
-}
-
 .analytics-table {
   width: 100%;
   border-collapse: collapse;

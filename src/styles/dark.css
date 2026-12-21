@@ -5,7 +5,7 @@
 
   --text: #f7efdf;
   --text-soft: #cdbfa8;
-  --muted: #9e8f7b;
+  --muted: #ad9f8b;
   --bg: #111c1a;
   --bg-deep: #182722;
   --panel: #1b2c27;
@@ -20,7 +20,7 @@
   --orange-deep: #ffb07c;
   --orange-soft: #3d2618;
   --green: #63c06c;
-  --green-strong: #4a9f58;
+  --green-strong: #63c06c;
   --green-soft: #1f3a2a;
   --blue-soft: #1c3542;
   --gold: #ffd166;
@@ -32,6 +32,7 @@
   --footer-bg: #0b1310;
   --footer-text: #f2e8d5;
   --footer-heading: #ffd166;
+  --footer-accent: #ffb07c;
   --footer-muted: #93a094;
   --footer-line: rgba(247, 239, 223, 0.14);
 }
@@ -55,6 +56,16 @@
 
 [data-theme='dark'] :focus-visible {
   outline-color: #7cc8ff;
+}
+
+[data-theme='dark'] .site-footer :focus-visible {
+  outline-color: var(--gold);
+}
+
+[data-theme='dark'] .path-panel :focus-visible,
+[data-theme='dark'] .rules-band :focus-visible,
+[data-theme='dark'] .cta-band :focus-visible {
+  outline-color: #fff;
 }
 
 /* Header */
@@ -135,7 +146,7 @@
 }
 
 [data-theme='dark'] .btn-primary:hover {
-  background: linear-gradient(180deg, #d04e0e 0%, #ba3f07 100%);
+  background: linear-gradient(180deg, #cc4b0c 0%, #ba3f07 100%);
   box-shadow: 0 6px 0 #3f1502;
 }
 
@@ -188,6 +199,10 @@
 
 [data-theme='dark'] .eyebrow {
   color: #ffb070;
+}
+
+[data-theme='dark'] .cta-copy .eyebrow {
+  color: #fff3c9;
 }
 
 [data-theme='dark'] .eyebrow-pill {
@@ -343,9 +358,9 @@
 }
 
 [data-theme='dark'] .project-card:hover .meta-arrow {
-  border-color: #93380a;
-  background: var(--orange);
-  color: #fff;
+  border-color: #ffb07c;
+  background: var(--orange-strong);
+  color: #2a1c0d;
 }
 
 [data-theme='dark'] .cat-server {
@@ -523,6 +538,12 @@
   border-color: var(--line-strong);
   background: linear-gradient(160deg, #24362f 0%, #17251f 100%);
   box-shadow: 0 7px 0 rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='dark'] .step-check.done,
+[data-theme='dark'] .path-link:hover {
+  background: var(--gold);
+  color: #2a1c0d;
 }
 
 [data-theme='dark'] .resource-icon {
@@ -723,6 +744,10 @@
     rgba(255, 209, 102, 0.14),
     rgba(255, 209, 102, 0)
   );
+}
+
+[data-theme='dark'] .project-modal-repo {
+  color: var(--text-soft);
 }
 
 [data-theme='dark'] .stat {

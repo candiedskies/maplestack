@@ -203,13 +203,15 @@ export function ResourcesPage() {
               <h2 id="launch-path-title">From clone to community.</h2>
               <p className="path-intro">
                 Five steps to launch your world.{' '}
-                {accountLoading
-                  ? 'Loading your saved progress…'
-                  : !accountReady
-                    ? 'Saved progress could not load. Try again from the Account page.'
-                    : user
-                      ? 'Progress is saved to your account.'
-                      : 'Progress is saved in this browser. Sign in to sync it.'}
+                <span role="status">
+                  {accountLoading
+                    ? 'Loading your saved progress…'
+                    : !accountReady
+                      ? 'Saved progress could not load. Try again from the Account page.'
+                      : user
+                        ? 'Progress is saved to your account.'
+                        : 'Progress is saved in this browser. Sign in to sync it.'}
+                </span>
               </p>
 
               <div

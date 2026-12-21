@@ -28,7 +28,7 @@
   --orange-deep: #b8490f;
   --orange-soft: #ffe4cf;
   --green: #4ba658;
-  --green-strong: #2f7f41;
+  --green-strong: #276b36;
   --green-soft: #e1f3d7;
   --blue-soft: #ddf2fd;
   --gold: #ffc94a;
@@ -40,6 +40,7 @@
   --footer-bg: #3c2715;
   --footer-text: #fff4dd;
   --footer-heading: #ffc94a;
+  --footer-accent: #ff9c62;
   --footer-muted: #d3b995;
   --footer-line: rgba(255, 244, 221, 0.16);
   --max: 1200px;
@@ -448,7 +449,7 @@ main:focus {
 }
 
 .btn-primary:hover {
-  background: linear-gradient(180deg, #d04e0e 0%, #ba3f07 100%);
+  background: linear-gradient(180deg, #cc4b0c 0%, #ba3f07 100%);
   box-shadow: 0 6px 0 #7a2a04;
 }
 
@@ -894,7 +895,6 @@ main:focus {
   font-family: var(--font-pixel);
   font-size: 12px;
   font-weight: 500;
-  opacity: 0.78;
 }
 
 .empty-state {
@@ -946,6 +946,10 @@ main:focus {
 
 .footer-brand .brand-text {
   color: var(--footer-text);
+}
+
+.site-footer .brand-accent {
+  color: var(--footer-accent);
 }
 
 .footer-tagline {
@@ -1055,8 +1059,10 @@ main:focus {
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
+    transition-delay: 0ms !important;
     transition-duration: 0.001ms !important;
   }
 }

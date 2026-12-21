@@ -23,6 +23,7 @@
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "format:check": "prettier --check .",
+    "check:contrast": "node scripts/check-contrast.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json"
   },
   "dependencies": {

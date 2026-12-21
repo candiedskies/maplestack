@@ -468,8 +468,8 @@
 }
 
 .project-card:hover .meta-arrow {
-  border-color: #93380a;
-  background: var(--orange);
+  border-color: #7a2a04;
+  background: var(--orange-strong);
   color: #fff;
 }
 
@@ -506,7 +506,7 @@
   padding: clamp(24px, 3.6vw, 38px) clamp(22px, 4vw, 44px);
   border: 2.5px solid #1c4f29;
   border-radius: 26px;
-  background: linear-gradient(135deg, #34824a 0%, #2c7440 55%, #246334 100%);
+  background: linear-gradient(135deg, #2f7a43 0%, #286c3b 55%, #205c30 100%);
   color: #fff;
   box-shadow: 0 7px 0 #163d1f;
 }

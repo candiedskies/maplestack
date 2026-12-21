@@ -365,7 +365,6 @@
   font-style: normal;
   font-weight: 500;
   letter-spacing: 0.04em;
-  opacity: 0.68;
 }
 
 .rank-1 .meta-label {
@@ -725,11 +724,6 @@
   background: var(--gold);
   transform: translateY(-2px);
   box-shadow: 0 5px 0 var(--brown-edge);
-}
-
-.cell-action .row-site-link:focus-visible {
-  outline: 3px solid #1f7fc4;
-  outline-offset: 2px;
 }
 
 .list-footnote {
