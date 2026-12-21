@@ -113,15 +113,6 @@ See [`.env.example`](.env.example) for annotated examples and [docs/DEPLOYMENT.m
 
 ## Deployment
 
-### Freebuff Sites (live)
-
-The live site runs on Freebuff Sites on Cloudflare Workers + D1:
-
-- **Production:** [maplestack.freebuff.site](https://maplestack.freebuff.site)
-- **Preview:** [maplestack-k7mqnq-preview.freebuff.site](https://maplestack-k7mqnq-preview.freebuff.site)
-
-Both environments have separate D1 databases bound as `DB`. Deploy preview first, test it, then deploy production. Build with `npm run build:site` and deploy `dist-worker/manifest.json` (`spa: false`; the Worker handles the HTML fallback and returns `404` for missing assets). Add secrets in the site's **Secrets** panel: `RESEND_API_KEY`, `EMAIL_FROM`, `ADMIN_EMAILS` and optionally `APP_SECRET` and `GITHUB_TOKEN`. Production has the email, admin and GitHub secrets set (the GitHub token was saved on 2026-12-21); preview still needs them. `APP_SECRET` is optional on Workers: without it, the Worker stores a generated secret in D1 `site_settings`.
-
 ### Node server
 
 1. Run `npm ci` and `npm run build`.
