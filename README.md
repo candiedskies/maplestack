@@ -45,11 +45,8 @@ Browse **32 curated projects** plus staff-approved GitHub discoveries, pick from
 
 - **Frontend:** React 19, React Router 7, Vite 8, TypeScript, lucide-react, Fontsource fonts (Fredoka, Nunito, Pixelify Sans, JetBrains Mono).
 - **Backend:** Hono 5, Zod and Web Crypto. The same API runs on Node 24 with `node:sqlite` and on Cloudflare Workers with D1 (`env.DB`) and static assets (`env.ASSETS`).
-- **Email:** [Resend](https://resend.com) with a database-backed outbox (`email_outbox`) that retries queued confirmation and reset emails. In development, emails print to the API log.
 - **Data:** SQLite in WAL mode for Node, D1 for Workers. Tables cover accounts, sessions, listings, votes, analytics, saved items, launch progress, suggestions, GitHub discoveries, cached project stats, rate limits and settings.
 - **GitHub:** server-side project discovery and a stats cache with an optional `GITHUB_TOKEN` for higher GitHub limits. Tokens never reach the browser.
-- **Hosting:** Freebuff Sites (Cloudflare Workers + D1) for production and preview.
-- **Checks:** ESLint 10, Prettier, 28 Node API tests and 13 Playwright Chromium smoke tests, all run in CI.
 
 ## Requirements
 
