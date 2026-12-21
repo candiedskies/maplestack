@@ -66,7 +66,7 @@ export function AccountProjectDiscovery({
   const [statsRefresh, setStatsRefresh] = useState<StatsRefreshSummary | null>(
     null,
   );
-  const [intervalHours, setIntervalHours] = useState(12);
+  const [intervalHours, setIntervalHours] = useState(1);
   const [hasToken, setHasToken] = useState(false);
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(
     {},
@@ -206,8 +206,8 @@ export function AccountProjectDiscovery({
           <h3>GitHub discoveries</h3>
           <p>
             MapleStack searches GitHub for MapleStory projects every{' '}
-            {intervalHours} hours. Add good finds to the public project list or
-            ignore them.
+            {intervalHours === 1 ? 'hour' : `${intervalHours} hours`}. Add good
+            finds to the public project list or ignore them.
           </p>
         </div>
         <button

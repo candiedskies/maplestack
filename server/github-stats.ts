@@ -8,7 +8,7 @@ import {
 } from './github-discovery.ts';
 import { logError, logInfo } from './log.ts';
 
-export const STATS_INTERVAL_MS = 12 * 60 * 60 * 1000;
+export const STATS_INTERVAL_MS = 60 * 60 * 1000;
 export const STATS_RATE_LIMIT_RETRY_MS = 15 * 60 * 1000;
 export const STATS_LEASE_MS = 10 * 60 * 1000;
 export const DEFAULT_STATS_MAX_REPOS_PER_RUN = 20;

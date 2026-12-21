@@ -15,10 +15,12 @@ import {
 import { openDatabase } from './db.ts';
 import type { EmailMessage, Mailer } from './email.ts';
 import {
+  DISCOVERY_INTERVAL_MS,
   createProjectDiscovery,
   type DiscoveryOptions,
 } from './github-discovery.ts';
 import {
+  STATS_INTERVAL_MS,
   STATS_RATE_LIMIT_RETRY_MS,
   createProjectStatsRefresher,
   type StatsOptions,
@@ -3415,7 +3417,6 @@ test('GitHub discovery scans, dedupes and feeds the admin review queue', async (
         fetchImpl,
         now: () => nowMs,
         auto: false,
-        intervalMs: 12 * 60 * 60 * 1000,
         token: 'gh-test-token',
       },
     },
@@ -3502,7 +3503,7 @@ test('GitHub discovery scans, dedupes and feeds the admin review queue', async (
       approved: 0,
       rejected: 0,
     });
-    assert.equal(pendingBody.intervalHours, 12);
+    assert.equal(pendingBody.intervalHours, 1);
     assert.equal(pendingBody.hasToken, true);
     assert.equal(pendingBody.scan?.added, 3);
     const wz = pendingBody.candidates.find(
@@ -3664,7 +3665,8 @@ test('GitHub discovery scans, dedupes and feeds the admin review queue', async (
 
 test('GitHub discovery kicks automatically when due and reports errors', async () => {
   let nowMs = Date.parse('2026-12-20T00:00:00.000Z');
-  const intervalMs = 12 * 60 * 60 * 1000;
+  const intervalMs = DISCOVERY_INTERVAL_MS;
+  assert.equal(intervalMs, 60 * 60 * 1000);
   let mode: 'ok' | 'error' = 'ok';
   let round = 0;
   const { fetchImpl, calls } = fakeGitHubFetch((url) => {
@@ -3922,7 +3924,7 @@ test('GitHub stats refresh caches repo stats and returns them from /api/projects
         fetchImpl,
         now: () => nowMs,
         auto: false,
-        intervalMs: 12 * 60 * 60 * 1000,
+        intervalMs: STATS_INTERVAL_MS,
         maxReposPerRun: 40,
         token: 'gh-stats-token',
       },
@@ -4060,7 +4062,8 @@ test('GitHub stats refresh caches repo stats and returns them from /api/projects
 test('GitHub stats refresh runs on a schedule and keeps old stats on errors', async () => {
   const firstRunAt = Date.parse('2026-12-20T00:00:00.000Z');
   let nowMs = firstRunAt;
-  const intervalMs = 12 * 60 * 60 * 1000;
+  const intervalMs = STATS_INTERVAL_MS;
+  assert.equal(intervalMs, 60 * 60 * 1000);
   let mode: 'ok' | 'error' = 'ok';
   const { fetchImpl, calls } = fakeGitHubFetch(() => {
     if (mode === 'error') {
@@ -4234,7 +4237,7 @@ test('GitHub stats refresh runs on a schedule and keeps old stats on errors', as
 test('GitHub stats refresh retries a rate-limited run after the shorter window', async () => {
   const firstRunAt = Date.parse('2026-12-20T00:00:00.000Z');
   let nowMs = firstRunAt;
-  const intervalMs = 12 * 60 * 60 * 1000;
+  const intervalMs = STATS_INTERVAL_MS;
   let mode: 'rate-limit' | 'ok' = 'rate-limit';
   const { fetchImpl, calls } = fakeGitHubFetch(() => {
     if (mode === 'rate-limit') {
@@ -4367,7 +4370,7 @@ test('GitHub stats refresh retries a rate-limited run after the shorter window',
     assert.equal(await stats.runIfDue(), null);
     assert.equal(calls.length, 4);
 
-    // Other failures still wait the full 12-hour interval.
+    // Other failures still wait the full hourly interval.
     db.prepare('UPDATE site_settings SET value = ? WHERE key = ?').run(
       String(nowMs),
       'stats_last_attempt_at',

@@ -12,7 +12,7 @@ import type {
 import { stmt, type AppDatabase, type DbStatement } from './database.ts';
 import { logError, logInfo } from './log.ts';
 
-export const DISCOVERY_INTERVAL_MS = 12 * 60 * 60 * 1000;
+export const DISCOVERY_INTERVAL_MS = 60 * 60 * 1000;
 export const DISCOVERY_LEASE_MS = 10 * 60 * 1000;
 export const DEFAULT_MAX_NEW_PER_SCAN = 24;
 

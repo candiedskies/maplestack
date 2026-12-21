@@ -29,7 +29,7 @@ Browse **32 curated projects** plus staff-approved GitHub discoveries, pick from
 - **Find a server** — search, filter by era and sort the ranked top list. Vote once per server every 24 hours and visit server sites through tracked links.
 - **Keep your Stack** — one account keeps saved projects, resources and launch progress in sync across devices. Guest saves merge into your account when you sign in.
 - **Suggest and moderate** — signed-in users can suggest a project or resource. Staff review suggestions, manage custom server listings and approve GitHub discoveries in Account → Moderation.
-- **Fresh data** — a background job discovers new MapleStory projects on GitHub (every 12 hours, or on demand) and caches stars, forks, issues, languages and license data for curated and approved projects.
+- **Fresh data** — a background job discovers new MapleStory projects on GitHub (every hour, or on demand) and caches stars, forks, issues, languages and license data for curated and approved projects.
 
 ## Pages
 

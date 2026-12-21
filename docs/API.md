@@ -529,7 +529,7 @@ Success `200`:
   "counts": { "pending": 1, "approved": 0, "rejected": 0 },
   "scan": { "at": "2026-12-20T12:00:00.000Z", "status": "ok", "fetched": 7, "matched": 3, "added": 3, "existing": 1 },
   "statsRefresh": { "at": "2026-12-20T12:00:00.000Z", "status": "ok", "considered": 20, "refreshed": 20, "failed": 0 },
-  "intervalHours": 12,
+  "intervalHours": 1,
   "hasToken": false
 }
 ```
@@ -537,7 +537,7 @@ Success `200`:
 - `scan` is the last finished scan summary, or `null` before the first scan. `status` is `ok` or `error`; an error summary has an `error` message.
 - `statsRefresh` is the last finished GitHub stats refresh summary, or `null` before the first refresh. `status` is `ok`, `partial` or `error`; an error summary has an `error` message, and a rate-limited run also sets `rateLimited: true`. Old saved summaries without the flag are treated as rate-limited when the error names the rate limit. Account → Moderation shows this result and error to staff.
 - `hasToken` reports whether `GITHUB_TOKEN` is configured (the value is never returned).
-- `intervalHours` is the automatic scan interval (default 12 hours).
+- `intervalHours` is the automatic scan interval (default 1 hour).
 - Rows are ordered newest discovery first.
 
 ### `POST /api/admin/project-candidates/scan`
@@ -580,7 +580,7 @@ Body: `{ "hidden": true }` or `{ "hidden": false }`.
 
 ## GitHub discovery background behavior
 
-- Scans are due every 12 hours. In production, an API request (other than `/api/health`) starts a due scan in the background through `ctx.waitUntil` on Workers or a detached promise on Node; tests and `APP_ENV=development` Workers leave automatic scans off. The first request after the interval starts the scan; a site with no API traffic does not scan. Staff can always use `POST /api/admin/project-candidates/scan`.
+- Scans are due every hour. In production, an API request (other than `/api/health`) starts a due scan in the background through `ctx.waitUntil` on Workers or a detached promise on Node; tests and `APP_ENV=development` Workers leave automatic scans off. The first request after the interval starts the scan; a site with no API traffic does not scan. Staff can always use `POST /api/admin/project-candidates/scan`.
 - A lease stored in `site_settings` (`discovery_lock`, 10-minute expiry) prevents overlapping scans across isolates. Last attempt and last summary are stored in `site_settings` (`discovery_last_attempt_at`, `discovery_last_scan`).
 - Queries search GitHub for `topic:maplestory`, `topic:maple-story`, `maplestory in:name,description` and `"maple story" in:name,description` with 30 results each and an 8-second timeout per request. Results are deduplicated by lowercase `owner/name`, filtered for relevance, marked new candidates as `pending` and capped at 24 new candidates per scan. The scanner guesses a category, version, summary, tags and "good for" list; staff can change the category before adding.
 - Partial query failures keep successful results; if every query fails the scan is recorded as `error` with a short message (no tokens or remote response bodies).
@@ -588,10 +588,10 @@ Body: `{ "hidden": true }` or `{ "hidden": false }`.
 ## Project stats cache and refresh
 
 - `GET /api/projects` merges cached stats from the `project_stats` table (keyed by lowercase `repo_key`) over curated snapshot values and discovery scan stats. Each refresh stores stars, forks, open issues, language, license, homepage, creation time, last push, archived state and `fetched_at`.
-- In production, a due refresh runs every 12 hours in the background of API requests other than `/api/health` through `ctx.waitUntil` on Workers or a detached promise on Node. It refreshes up to 20 stale repositories per run, oldest `fetched_at` first, in waves of 4 concurrent GitHub `GET /repos/{owner}/{repo}` requests with a 5-second timeout each. The first request after the interval starts the run; a site with no API traffic does not refresh. Automatic refresh is off in tests and development.
+- In production, a due refresh runs every hour in the background of API requests other than `/api/health` through `ctx.waitUntil` on Workers or a detached promise on Node. It refreshes up to 20 stale repositories per run, oldest `fetched_at` first, in waves of 4 concurrent GitHub `GET /repos/{owner}/{repo}` requests with a 5-second timeout each. The first request after the interval starts the run; a site with no API traffic does not refresh. Automatic refresh is off in tests and development.
 - A lease in `site_settings` (`stats_lock`, 10-minute expiry) prevents overlapping runs across isolates. Last attempt and last summary (`ok`, `partial` or `error`, plus `rateLimited: true` on a rate-limit stop) are stored in `site_settings` (`stats_last_attempt_at`, `stats_last_scan`).
 - Successful repositories are saved as each wave finishes. A failed repository keeps its old cached row (or the snapshot/candidate fallback stats) and is retried on a later run. A `403` or `429` response stops the run early and records the error summary.
-- After a rate-limited run, the next attempt is due after 15 minutes instead of 12 hours. Old saved summaries with the rate-limit error use the same window. Other failures and successful runs use the normal 12-hour interval. Tokens and remote response bodies are never logged.
+- After a rate-limited run, the next attempt is due after 15 minutes instead of the hourly interval. Old saved summaries with the rate-limit error use the same window. Other failures and successful runs use the normal 1-hour interval. Tokens and remote response bodies are never logged.
 - Without `GITHUB_TOKEN`, GitHub allows 60 core API requests per hour; a run uses at most 20 requests plus any discovery search requests. A token raises the limit. The token is sent only to `https://api.github.com`.
 - `statsUpdatedAt` lets the Projects page show when server stats last changed. If a visitor's browser cache (from manual **Sync GitHub**) is newer, the page keeps those local values until the next server refresh is newer.
 
