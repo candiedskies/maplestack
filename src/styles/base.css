@@ -37,8 +37,6 @@
   --sky: #c4e8fa;
   --cream: #fff7e6;
 
-  --logo-back: #fff7e6;
-  --logo-border: #5d3b1e;
   --footer-bg: #3c2715;
   --footer-text: #fff4dd;
   --footer-heading: #ffc94a;
@@ -701,46 +699,8 @@ main:focus {
   color: var(--orange-strong);
 }
 
-.pixel-leaf {
-  display: inline-grid;
-  grid-template-columns: repeat(9, var(--cell, 8px));
-  gap: 2px;
+.mushroom-mascot {
   flex: 0 0 auto;
-}
-
-.pixel-leaf i {
-  display: block;
-  width: var(--cell, 8px);
-  height: var(--cell, 8px);
-  border-radius: 1.5px;
-}
-
-.pixel-leaf-warm .px-1 {
-  background: #d94a23;
-}
-
-.pixel-leaf-warm .px-2 {
-  background: #f47b3b;
-}
-
-.pixel-leaf-warm .px-3 {
-  background: #f6c25a;
-}
-
-.pixel-leaf-forest .px-1 {
-  background: #1d4a35;
-}
-
-.pixel-leaf-forest .px-2 {
-  background: #2f6b50;
-}
-
-.pixel-leaf-forest .px-3 {
-  background: #f1b84b;
-}
-
-.px-empty {
-  background: transparent;
 }
 
 .section {
@@ -945,7 +905,7 @@ main:focus {
   text-align: center;
 }
 
-.empty-state .pixel-leaf {
+.empty-state .mushroom-mascot {
   margin: 0 auto 14px;
 }
 

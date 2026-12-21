@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Trophy } from 'lucide-react';
-import { PixelLeaf } from '../components/Logo';
+import { MushroomMascot } from '../components/Logo';
 import { usePageMeta } from '../lib/seo';
 
 export function NotFoundPage() {
@@ -15,7 +15,7 @@ export function NotFoundPage() {
       <section className="section not-found-section">
         <div className="container">
           <div className="empty-state not-found-card">
-            <PixelLeaf cell={7} variant="forest" />
+            <MushroomMascot size={64} />
             <span className="eyebrow">404 · Not found</span>
             <h1>This page is not on the map.</h1>
             <p>

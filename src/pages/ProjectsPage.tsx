@@ -15,7 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { PixelLeaf } from '../components/Logo';
+import { MushroomMascot } from '../components/Logo';
 import { ProjectCard } from '../components/ProjectCard';
 import { ProjectModal } from '../components/ProjectModal';
 import { SubmissionModal } from '../components/SubmissionModal';
@@ -565,7 +565,7 @@ export function ProjectsPage() {
               />
             </div>
             <div className="hero-badge">
-              <PixelLeaf cell={5} />
+              <MushroomMascot size={44} />
               <span>
                 <strong>{projects.length} projects</strong> across{' '}
                 {PROJECT_CATEGORIES.length} categories
@@ -771,7 +771,7 @@ export function ProjectsPage() {
 
           {filtered.length === 0 ? (
             <div className="empty-state">
-              <PixelLeaf cell={7} variant="forest" />
+              <MushroomMascot size={64} />
               <h3>
                 {savedFilterEmpty
                   ? 'No saved projects yet.'
@@ -840,7 +840,7 @@ export function ProjectsPage() {
       <section className="section cta-section">
         <div className="container">
           <div className="cta-band">
-            <PixelLeaf cell={6} className="cta-leaf" />
+            <MushroomMascot size={72} className="cta-mascot" />
             <div className="cta-copy">
               <span className="eyebrow">For server owners</span>
               <h2>Run a server? Add it to the list.</h2>

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { BookmarkButton } from '../components/BookmarkButton';
-import { PixelLeaf } from '../components/Logo';
+import { MushroomMascot } from '../components/Logo';
 import { SubmissionModal } from '../components/SubmissionModal';
 import { useAccount } from '../context/AccountContext';
 import {
@@ -393,7 +393,7 @@ export function ResourcesPage() {
 
               {filteredResources.length === 0 ? (
                 <div className="empty-state resources-empty">
-                  <PixelLeaf cell={7} variant="forest" />
+                  <MushroomMascot size={64} />
                   <h3>No saved resources yet.</h3>
                   <p>
                     Use the bookmark button on a resource card to save it here
@@ -468,7 +468,7 @@ export function ResourcesPage() {
       <section className="rules-section">
         <div className="container">
           <div className="rules-band">
-            <PixelLeaf cell={6} className="rules-leaf" />
+            <MushroomMascot size={72} className="rules-mascot" />
             <div className="rules-head">
               <span className="eyebrow eyebrow-light">House rules</span>
               <h2>Build boldly. Share fairly.</h2>

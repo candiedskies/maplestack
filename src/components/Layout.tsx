@@ -67,7 +67,7 @@ function Footer() {
               className="brand footer-brand"
               aria-label="MapleStack home"
             >
-              <LogoMark size={36} />
+              <LogoMark size={38} />
               <span className="brand-text">
                 Maple<span className="brand-accent">Stack</span>
               </span>
