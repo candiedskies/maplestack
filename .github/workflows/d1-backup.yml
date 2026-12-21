@@ -1,0 +1,69 @@
+name: D1 backup
+
+on:
+  schedule:
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d1-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [production, preview]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check backup secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          D1_BACKUP_PASSPHRASE: ${{ secrets.D1_BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$D1_BACKUP_PASSPHRASE" ]; then
+            echo "::error::D1 backups are not configured. Add repository secrets CLOUDFLARE_API_TOKEN and D1_BACKUP_PASSPHRASE."
+            exit 1
+          fi
+
+      - name: Export and verify ${{ matrix.environment }} D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          backup="$RUNNER_TEMP/maplestack-${{ matrix.environment }}.sql"
+          npm run backup:d1 -- --env ${{ matrix.environment }} --output "$backup"
+          npm run backup:d1:check -- "$backup"
+
+      - name: Encrypt backup
+        env:
+          D1_BACKUP_PASSPHRASE: ${{ secrets.D1_BACKUP_PASSPHRASE }}
+        run: |
+          raw="$RUNNER_TEMP/maplestack-${{ matrix.environment }}.sql"
+          enc="$RUNNER_TEMP/maplestack-${{ matrix.environment }}-${{ github.run_id }}.sql.enc"
+          node scripts/d1-backup-crypto.ts encrypt "$raw" "$enc"
+          rm -f "$raw"
+
+      - name: Upload encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-backup-${{ matrix.environment }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/maplestack-${{ matrix.environment }}-${{ github.run_id }}.sql.enc
+          retention-days: 30
+          if-no-files-found: error

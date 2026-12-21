@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "maplestack-d1-ops",
+  "compatibility_date": "2026-12-19",
+  "account_id": "6e5a40dd9362fb315de7ecbaad2ca12b",
+  "d1_databases": [
+    {
+      "binding": "DB_PRODUCTION",
+      "database_name": "site-b7ceb79b80244151aa8a186cf9c3c3c8",
+      "database_id": "56662b81-4cfd-49fa-ac93-db0560d5122c",
+    },
+    {
+      "binding": "DB_PREVIEW",
+      "database_name": "site-539fbaaa901249d6a713dd7be4d6b4a9",
+      "database_id": "97c9ae58-b3f5-46d3-89c2-b8175701af07",
+    },
+  ],
+}

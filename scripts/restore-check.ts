@@ -9,21 +9,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-
-const CORE_TABLES = [
-  'users',
-  'sessions',
-  'auth_tokens',
-  'servers',
-  'votes',
-  'voter_totals',
-  'daily_stats',
-  'view_seen',
-  'saved_items',
-  'launch_progress',
-  'submissions',
-  'email_outbox',
-] as const;
+import { BACKUP_TABLES } from './backup-tables.ts';
 
 function newestBackup(backupDir: string): string | null {
   if (!existsSync(backupDir)) return null;
@@ -86,13 +72,13 @@ function run(): void {
             .all() as unknown as { name: string }[]
         ).map((row) => row.name),
       );
-      const missing = CORE_TABLES.filter((table) => !tables.has(table));
+      const missing = BACKUP_TABLES.filter((table) => !tables.has(table));
       if (missing.length > 0) {
         throw new Error(`Missing core tables: ${missing.join(', ')}`);
       }
 
       const counts: string[] = [];
-      for (const table of CORE_TABLES) {
+      for (const table of BACKUP_TABLES) {
         const row = db
           .prepare(`SELECT COUNT(*) AS count FROM ${table}`)
           .get() as { count: number } | undefined;

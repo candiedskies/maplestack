@@ -17,9 +17,79 @@ Each environment has its own D1 database bound as `DB`. The Worker entrypoint is
 - **Project stats refresh:** the same background hook refreshes `project_stats` when due (every hour) in runs of up to 20 stale repositories (oldest first, 4 concurrent `GET /repos/{owner}/{repo}` requests, 5-second timeout), guarded by a 10-minute lease in `site_settings`. Failures keep old stats and a `403`/`429` stops the run early; the next attempt is due after 15 minutes instead of the hourly interval. `GET /api/projects` merges the cache over the bundled snapshot and candidate stats. Staff can see the last refresh result and error in Account → Moderation. A site with no API traffic does not refresh until the next request.
 - **Rate limits:** counters are stored in the `rate_limits` table and shared by all isolates that use the same D1 database. Local Wrangler uses `APP_ENV=development` (development cookies, log mailer, no `Secure` prefix); deployed preview and production use production cookies, HSTS and the real mailer.
 - **Email retries:** the Worker outbox has no timers. Due messages are sent in `ctx.waitUntil` on API requests other than `/api/health`. A pending email can wait until the next API request.
-- **Backups:** `npm run backup` and `npm run backup:check` work on a Node SQLite file only. They do not reach the Sites D1 databases; a D1 backup and restore drill is not set up yet.
+- **Backups:** `npm run backup:d1` and `npm run backup:d1:check` export and check the Sites D1 databases through Wrangler. The scheduled backup workflow needs GitHub Actions secrets and has not run live yet; see [D1 backups and restore checks](#d1-backups-and-restore-checks-freebuff-sites). The Node SQLite backup scripts remain for the Node deployment.
 - **Host analytics:** Freebuff Sites injects a Cloudflare Web Analytics beacon into HTML. The app's CSP blocks it to match the privacy policy's no-third-party-analytics statement.
 - **Local Worker check:** `npm run dev:worker` starts Wrangler with `wrangler.local.jsonc` and a local D1 database. It uses `APP_ENV=development` and prints confirmation/reset links to the Wrangler log. Do not use that config for a public deployment.
+
+## D1 backups and restore checks (Freebuff Sites)
+
+The Sites deployment uses Cloudflare D1, so the Node SQLite backup scripts do not reach it. New D1 tools cover export, restore checking, encryption and a daily workflow:
+
+- `wrangler.d1.jsonc` holds the Sites account ID and the production and preview D1 database IDs. These identifiers are not secrets; the Worker secrets stay in Sites.
+- `npm run backup:d1 -- --env production` (or `preview`) runs `wrangler d1 export` for that binding through the Wrangler dev dependency. `--output <file.sql>` chooses the path; the default is `backups/d1/maplestack-<env>-<timestamp>.sql`. The script refuses to overwrite, writes the SQL dump with mode `600`, and requires `CLOUDFLARE_API_TOKEN` in the environment with access to the Sites Cloudflare account.
+- `npm run backup:d1 -- --local` exports the local Wrangler D1 database from `wrangler.local.jsonc` and needs no Cloudflare token. Use it to test the tooling.
+- `npm run backup:d1:check -- <file.sql>` (or no path for the newest `.sql` file in `D1_BACKUP_DIR` or `backups/d1`) imports the dump into a fresh temporary SQLite database. It checks `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, all 16 required tables and row counts, then removes the temporary database.
+- D1 dumps can contain emails, password hashes, session hashes and pending one-time email tokens in `email_outbox`. Keep them private. Never attach a raw dump to a workflow artifact or a public issue.
+
+### Scheduled backup workflow
+
+`.github/workflows/d1-backup.yml` runs daily at 03:15 UTC and on manual dispatch. For production and preview it exports the database, runs the restore check, encrypts the SQL dump with `scripts/d1-backup-crypto.ts` (scrypt + AES-256-GCM), deletes the raw SQL and uploads only the encrypted file as a GitHub Actions artifact kept for 30 days. Add these repository Actions secrets before using it:
+
+- `CLOUDFLARE_API_TOKEN`: a Cloudflare API token that can read and export D1 on the Sites account.
+- `D1_BACKUP_PASSPHRASE`: at least 16 characters (use 32+ random characters) for encryption and decryption.
+
+Without both secrets the workflow stops with a clear setup error. No live D1 backup runs yet because this workspace has no Sites or Cloudflare D1 export access. If you cannot create a Cloudflare token for the Sites account, ask Freebuff Sites for a D1 export or snapshot method, or managed backups, and record the answer in `docs/HANDOFF.md`.
+
+To decrypt an artifact and verify it:
+
+```bash
+D1_BACKUP_PASSPHRASE='...' node scripts/d1-backup-crypto.ts decrypt maplestack-production-<run>.sql.enc backup.sql
+npm run backup:d1:check -- backup.sql
+```
+
+Store `D1_BACKUP_PASSPHRASE` in the team password manager. Without it the encrypted artifacts cannot be restored. Keep at least 7 daily and 4 weekly copies. To restore a dump into D1, use the Cloudflare D1 restore or import path for that environment (for example D1 Time Travel, or import into a scratch D1 database first), run `npm run verify:deploy -- <url>`, and record the drill in `docs/HANDOFF.md`. Keep schema changes additive so a code rollback does not need a data rollback.
+
+**Local check (2026-12-21):** `npm run backup:d1 -- --local` wrote a mode-600 export; `npm run backup:d1:check` restored it with `integrity_check: ok`, 0 foreign-key violations and 16 tables present (9 seed servers, 1 `site_settings` row). Overwrite and incomplete-dump cases exited 1; encryption round trip matched and a wrong passphrase failed. The remote production and preview commands reached Wrangler's authentication check and asked for `CLOUDFLARE_API_TOKEN`, which is not available in this workspace.
+
+## Uptime monitoring (Freebuff Sites)
+
+`.github/workflows/uptime.yml` runs every 10 minutes and on manual dispatch. It runs `scripts/uptime-check.ts`, which checks production `GET /api/health` (200 `{"ok":true}`, `no-store`, request id), `/` (200 HTML with `#root`, `no-cache`) and `/api/projects` (200 JSON with projects, `no-store`). Each failed check is retried once. The `/api/projects` request also pumps due Worker background work (email retries, GitHub discovery scans and project stats refreshes) because `/api/health` does not trigger them. Each run makes 3 requests; every 10 minutes is about 13k requests per month, below the Sites limits.
+
+`scripts/uptime-alert.ts` opens one issue titled `Uptime alert: MapleStack production is down`, assigns it to the repository owner, updates the same issue while checks keep failing, and comments on and closes it after a check passes. The workflow also fails the run during an outage. GitHub schedule runs can be delayed and are disabled after 60 days without repository activity; use an external monitor if you need strict paging. The workflow becomes active after it is pushed to the default branch (`main`).
+
+**Local check (2026-12-21):** `node scripts/uptime-check.ts` passed all 3 checks against production; a missing path failed with exit code 1. The alert script opened, updated, commented on and closed an issue in a local mock GitHub API test. The scheduled workflow has not run yet because it has not been pushed.
+
+## Rollback runbook (Freebuff Sites)
+
+Use this when a deploy causes errors or breaks a core flow. A code rollback redeploys the last known-good build; it does not undo database changes.
+
+### Known-good record
+
+| Date (UTC) | Commit | Environments | Main assets | Notes |
+| --- | --- | --- | --- | --- |
+| 2026-12-21 | `3668715` | production (`05:12:09Z`), preview (`05:11:21Z`) | `index-JGEuRSv9.js`, `index-FVPyOnFY.css`, `AccountPage-DMHooay0.js` | Last deployed commit. A clean rebuild reproduced these hashes. Later commits (`f9d9855`, `8fdf706`) are not deployed to production. |
+
+Update this table after every production deploy with the commit, deploy times, main asset hashes and any schema change.
+
+### Steps
+
+1. Stop further deploys and record the failing commit, time, request IDs and exact error. Confirm the site is on the bad build.
+2. Choose the known-good commit from the table. Build it in a clean folder without disturbing the working tree:
+
+   ```bash
+   mkdir -p backups/rollback/known-good
+   git archive <known-good-commit> | tar -x -C backups/rollback/known-good
+   ln -s "$PWD/node_modules" backups/rollback/known-good/node_modules
+   (cd backups/rollback/known-good && npm run build:site)
+   ```
+
+   Keep schema changes additive so older code can still read D1. If a new schema change is not backward compatible, pause and use the D1 restore plan instead.
+3. Deploy `backups/rollback/known-good/dist-worker/manifest.json` to **preview** first. Run `npm run verify:deploy -- https://maplestack-k7mqnq-preview.freebuff.site`; it must pass all 6 checks. Confirm the served asset paths match the known-good row, and test a signed-in flow if the incident involved accounts or writes.
+4. Deploy the same manifest to production. Run `npm run verify:deploy -- https://maplestack.freebuff.site`; it must pass all 6 checks. Confirm the asset paths match the known-good row and that Projects and the top list load. If the incident involved writes, test one state-changing request with a disposable account and remove the test data.
+5. If the rollback fails or data is damaged, restore the newest verified D1 backup (once backups are active) or use D1 Time Travel, then repeat the checks. Do not keep deploying forward on a damaged database.
+6. Record the incident and rollback in `docs/HANDOFF.md` and `CHANGELOG.md`. Fix forward on a branch, add a test, and update the known-good table after the next good deploy.
+
+**Verification (2026-12-21):** a clean rebuild of `3668715` reproduced `index-JGEuRSv9.js`, `index-FVPyOnFY.css` and `AccountPage-DMHooay0.js`, matching both environments. `npm run verify:deploy` passed all 6 checks on production and preview (production: 46 projects, 0 listings; preview: 32 projects, 9 listings). The preview rollback drill has not been run in this workspace yet.
 
 ## Run one app process (Node)
 
@@ -58,9 +128,9 @@ Proxy notes:
 - Logs are JSON lines on stdout and stderr. Each request logs `time`, `level`, `msg`, `requestId`, `method`, `path` (no query string), `status` and `durationMs`, and the `X-Request-Id` response header carries the request id. Error logs include `stack`. Confirmation/reset tokens, passwords, request bodies and email bodies are not logged. Use a process manager or log collector that keeps JSON lines, such as `journald` with `journalctl -u maplestack -o cat`.
 - `GET /api/health` returns `200 { "ok": true }` after a cheap SQLite query, or `503 { "ok": false }` when that query fails. The 503 reply has no paths or error detail, so it is safe for a load balancer check.
 
-## Backups
+## Backups (Node SQLite)
 
-These backup steps apply to the Node SQLite deployment only. The Freebuff Sites deployment uses D1 and has no automated backup or restore drill yet.
+These backup steps apply to the Node SQLite deployment only. For the Freebuff Sites D1 deployment, see [D1 backups and restore checks](#d1-backups-and-restore-checks-freebuff-sites).
 
 `npm run backup` runs `scripts/backup-db.ts`. It opens the database through SQLite and uses `VACUUM INTO`, which writes a consistent copy while the app is running in WAL mode. The copy is written to a temporary file, set to mode `600`, then renamed into place. No WAL or SHM files are needed to restore it.
 
@@ -78,8 +148,8 @@ The script stops with an error if the source database is missing or if the targe
 
 - `PRAGMA integrity_check` returns `ok`.
 - `PRAGMA foreign_key_check` returns no rows.
-- All 12 core tables exist.
-- Row counts for `users`, `sessions`, `auth_tokens`, `servers`, `votes`, `voter_totals`, `daily_stats`, `view_seen`, `saved_items`, `launch_progress`, `submissions` and `email_outbox`.
+- All 16 required tables exist (the shared list lives in `scripts/backup-tables.ts`): `users`, `sessions`, `auth_tokens`, `servers`, `votes`, `voter_totals`, `daily_stats`, `view_seen`, `saved_items`, `launch_progress`, `submissions`, `project_candidates`, `project_stats`, `email_outbox`, `rate_limits` and `site_settings`.
+- Row counts for those tables.
 
 ```bash
 # Check a specific backup.
@@ -94,7 +164,7 @@ npm run backup:check
 - **Schedule:** run one backup every day, for example at 03:15 server time. A daily backup plus a manual backup before upgrades or migrations is a reasonable start.
 - **Retention:** keep at least 7 daily backups and 4 weekly copies. Remove local backups older than the retention window after a newer backup and its off-site copy succeed.
 - **Off-site copy:** copy each finished backup to storage on another host, disk or provider. The database holds email addresses, password hashes, session token hashes and account data. Pending rows in `email_outbox` also hold one-time confirmation or reset link tokens until they are sent or expire. Restrict access, encrypt at rest, and do not put backups in the repository or a public bucket.
-- **Schema note:** `npm run backup:check` expects the current 12-table schema. A backup made before Task 10 lacks `email_outbox` and fails the core-table check; restore it with the app, which creates the table on startup, or check it with an older script.
+- **Schema note:** `npm run backup:check` expects the current 16-table schema. An older backup that lacks newer tables (for example `email_outbox`, `project_candidates`, `project_stats`, `rate_limits` or `site_settings`) fails the required-table check. Restore it with the app, which creates missing tables on startup, or check it with an older script.
 - **Secrets:** keep `APP_SECRET` in your secret store, not only in the backup folder. Restoring with the same `APP_SECRET` keeps signed voter cookies and rate-limit fingerprints stable. Sessions are not affected by changing it, because they use random tokens. A new `APP_SECRET` invalidates existing voter cookies and changes the IP and email fingerprints, so voters get new identities and the rate-limit and vote IP checks start fresh.
 
 Example cron entry (adjust paths and user):

@@ -107,7 +107,10 @@ See [`.env.example`](.env.example) for annotated examples and [docs/DEPLOYMENT.m
 | `npm run test:e2e` | Builds the app and runs 14 Playwright Chromium smoke tests with a temporary database and fake mail sink. |
 | `npm start` | Runs the production Node server, serving `dist/` and the API. |
 | `npm run backup` | Writes a consistent SQLite backup with `VACUUM INTO`. |
-| `npm run backup:check` | Restores a backup to a temporary path and checks integrity, foreign keys and core table counts. |
+| `npm run backup:check` | Restores a SQLite backup to a temporary path and checks integrity, foreign keys and all 16 table counts. |
+| `npm run backup:d1` | Exports a Sites D1 database to a private SQL dump (`--env production\|preview`, or `--local`); remote runs need `CLOUDFLARE_API_TOKEN`. |
+| `npm run backup:d1:check` | Restores a D1 SQL dump into temporary SQLite and checks integrity, foreign keys, all 16 tables and row counts. |
+| `npm run verify:deploy` | Checks a deployed URL (default production) for health, HTML and hashed assets, APIs, missing-asset `404` and foreign-origin `403`. |
 | `npm run preview` | Vite preview of `dist/` on port 3000 (no API; use `npm start` for a full local production check). |
 
 `npm start` uses POSIX shell syntax to set `NODE_ENV=production`. On Windows, set the variable in your shell or hosting panel and run `node server/index.ts`.
@@ -121,7 +124,11 @@ See [`.env.example`](.env.example) for annotated examples and [docs/DEPLOYMENT.m
 3. Start with `npm start` from the repository root. Run one app process per SQLite database.
 4. Schedule `npm run backup`, copy backups off-site and check restores with `npm run backup:check`.
 
-Hashed `/assets/*` files are served with immutable caching; HTML, root files and SPA routes use `no-cache`. `GET /api/health` returns `{"ok":true}` with `200` or `{"ok":false}` with `503`. Request logs are JSON lines with a request id and never include passwords, tokens, request bodies or email bodies. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for an nginx example, systemd unit, backup retention and restore drill.
+Hashed `/assets/*` files are served with immutable caching; HTML, root files and SPA routes use `no-cache`. `GET /api/health` returns `{"ok":true}` with `200` or `{"ok":false}` with `503`. Request logs are JSON lines with a request id and never include passwords, tokens, request bodies or email bodies. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the nginx example, systemd unit, D1 backups, uptime monitoring, rollback runbook, backup retention and restore drill.
+
+### Freebuff Sites operations
+
+`.github/workflows/d1-backup.yml` exports, restore-checks and encrypts production and preview D1 backups daily. It needs repository Actions secrets `CLOUDFLARE_API_TOKEN` and `D1_BACKUP_PASSPHRASE`; without them the live workflow cannot run. `.github/workflows/uptime.yml` checks production health and pages every 10 minutes, opens or updates an alert issue when checks fail, and closes it after recovery. `docs/DEPLOYMENT.md` lists the required secrets, decrypt and restore steps, and the Sites rollback runbook.
 
 ## Project structure
 
@@ -132,12 +139,12 @@ Hashed `/assets/*` files are served with immutable caching; HTML, root files and
 │                   GitHub discovery and stats jobs, API tests
 ├── public/         favicon.svg, mascot.svg, og-image.png, robots.txt, sitemap.xml,
 │                   theme.js and hero illustrations
-├── scripts/        Worker build, local E2E server, SQLite backup and restore-check,
-│                   contrast check
+├── scripts/        Worker build, local E2E server, SQLite/D1 backups and restore checks,
+│                   uptime and deploy checks, contrast check
 ├── tests/e2e/      Playwright smoke tests, helpers and teardown
 ├── deploy/         nginx and systemd examples
 ├── docs/           API reference, deployment guide, handoff notes and production plan
-├── .github/        GitHub Actions CI workflow
+├── .github/        GitHub Actions CI, D1 backup and uptime workflows
 ├── CHANGELOG.md    Change history and verification notes
 ├── AGENTS.md       Working guide for coding agents
 └── LICENSE         MIT license
@@ -154,7 +161,7 @@ npm test          # 28 API tests
 npm run test:e2e  # 14 Playwright Chromium smoke tests
 ```
 
-The contrast check reads stylesheet imports from `src/styles.css`, parses only top-level rules (so media-query and keyframe blocks do not replace default colors), and checks 162 light and dark pairs for WCAG AA (4.5:1 for text, 3:1 for UI). It handles layered gradient backgrounds, opacity, 4/8-digit hex colors, modern `rgb()` syntax and dark-theme overrides by specificity, and fails loudly on missing selectors or unsupported color syntax. The API tests use temporary databases and a fake mailer. The browser suite builds the app, starts a local E2E server with a temporary database and JSONL fake mail sink, and never calls Resend or GitHub. Use `npm start` and the [manual smoke checklist](docs/HANDOFF.md#manual-smoke-checklist-after-deployment) for a full staging check.
+The contrast check reads stylesheet imports from `src/styles.css`, parses only top-level rules (so media-query and keyframe blocks do not replace default colors), and checks 162 light and dark pairs for WCAG AA (4.5:1 for text, 3:1 for UI). It handles layered gradient backgrounds, opacity, 4/8-digit hex colors, modern `rgb()` syntax and dark-theme overrides by specificity, and fails loudly on missing selectors or unsupported color syntax. The API tests use temporary databases and a fake mailer. The browser suite builds the app, starts a local E2E server with a temporary database and JSONL fake mail sink, and never calls Resend or GitHub. Use `npm start` and the [manual smoke checklist](docs/HANDOFF.md#manual-smoke-checklist-after-deployment) for a full staging check. Local D1 backup tooling can be tested with `npm run backup:d1 -- --local` followed by `npm run backup:d1:check`.
 
 GitHub Actions runs on every push and pull request to `main`: `npm ci`, lint, format check, contrast check, typecheck, build, API tests, Playwright Chromium browser tests and `npm audit --omit=dev`. The latest runs passed: `50719700317` for commit `f6091ef`, `50720233375` for merge commit `66114db`, `50722882150` for README/docs commit `712bbdc`, `50723331235` for docs commit `b8f1273`, `50732717478` for hourly refresh commit `3668715`, and `50742206494` for accessibility/contrast commit `f9d9855` on `main`.
 

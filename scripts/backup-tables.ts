@@ -1,0 +1,18 @@
+export const BACKUP_TABLES = [
+  'users',
+  'sessions',
+  'auth_tokens',
+  'servers',
+  'votes',
+  'voter_totals',
+  'daily_stats',
+  'view_seen',
+  'saved_items',
+  'launch_progress',
+  'submissions',
+  'project_candidates',
+  'project_stats',
+  'email_outbox',
+  'rate_limits',
+  'site_settings',
+] as const;

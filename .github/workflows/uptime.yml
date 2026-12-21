@@ -1,0 +1,49 @@
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check production endpoints
+        id: check
+        shell: bash
+        run: |
+          set +e
+          node scripts/uptime-check.ts > "$RUNNER_TEMP/uptime-report.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/uptime-report.txt"
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Open, update or close alert issue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHECK_EXIT_CODE: ${{ steps.check.outputs.exit_code }}
+          ALERT_DETAILS_FILE: ${{ runner.temp }}/uptime-report.txt
+        run: node scripts/uptime-alert.ts
+
+      - name: Fail on outage
+        if: steps.check.outputs.exit_code != '0'
+        run: exit 1
