@@ -165,7 +165,7 @@ npm run test:e2e  # 13 Playwright Chromium smoke tests
 
 The API tests use temporary databases and a fake mailer. The browser suite builds the app, starts a local E2E server with a temporary database and JSONL fake mail sink, and never calls Resend or GitHub. Use `npm start` and the [manual smoke checklist](docs/HANDOFF.md#manual-smoke-checklist-after-deployment) for a full staging check.
 
-GitHub Actions runs on every push and pull request to `main`: `npm ci`, lint, format check, typecheck, build, API tests, Playwright Chromium browser tests and `npm audit --omit=dev`. The latest runs passed: `50719700317` for commit `f6091ef` and `50720233375` for merge commit `66114db` on `main`.
+GitHub Actions runs on every push and pull request to `main`: `npm ci`, lint, format check, typecheck, build, API tests, Playwright Chromium browser tests and `npm audit --omit=dev`. The latest runs passed: `50719700317` for commit `f6091ef`, `50720233375` for merge commit `66114db` on `main`, and `50722882150` for README/docs commit `712bbdc` on `main`.
 
 ## Documentation
 
