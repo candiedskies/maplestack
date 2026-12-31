@@ -17,7 +17,7 @@ Each environment has its own D1 database bound as `DB`. The Worker entrypoint is
 - **Project stats refresh:** the same background hook refreshes `project_stats` when due (every hour) in runs of up to 20 stale repositories (oldest first, 4 concurrent `GET /repos/{owner}/{repo}` requests, 5-second timeout), guarded by a 10-minute lease in `site_settings`. Failures keep old stats and a `403`/`429` stops the run early; the next attempt is due after 15 minutes instead of the hourly interval. `GET /api/projects` merges the cache over the bundled snapshot and candidate stats. Staff can see the last refresh result and error in Account → Moderation. A site with no API traffic does not refresh until the next request.
 - **Rate limits:** counters are stored in the `rate_limits` table and shared by all isolates that use the same D1 database. Local Wrangler uses `APP_ENV=development` (development cookies, log mailer, no `Secure` prefix); deployed preview and production use production cookies, HSTS and the real mailer.
 - **Email retries:** the Worker outbox has no timers. Due messages are sent in `ctx.waitUntil` on API requests other than `/api/health`. A pending email can wait until the next API request.
-- **Backups:** `npm run backup:d1` and `npm run backup:d1:check` export and check the Sites D1 databases through Wrangler. The scheduled backup workflow needs GitHub Actions secrets and has not run live yet; see [D1 backups and restore checks](#d1-backups-and-restore-checks-freebuff-sites). The Node SQLite backup scripts remain for the Node deployment.
+- **Backups:** `npm run backup:d1` and `npm run backup:d1:check` export and check the Sites D1 databases through Wrangler. The repository secrets `CLOUDFLARE_API_TOKEN` and `D1_BACKUP_PASSPHRASE` are set, but the first manual workflow run on 2026-12-31 failed because the token belongs to a different Cloudflare account than the Sites account; no live D1 backup has run yet. See [D1 backups and restore checks](#d1-backups-and-restore-checks-freebuff-sites). The Node SQLite backup scripts remain for the Node deployment.
 - **Host analytics:** Freebuff Sites injects a Cloudflare Web Analytics beacon into HTML. The app's CSP blocks it to match the privacy policy's no-third-party-analytics statement.
 - **Local Worker check:** `npm run dev:worker` starts Wrangler with `wrangler.local.jsonc` and a local D1 database. It uses `APP_ENV=development` and prints confirmation/reset links to the Wrangler log. Do not use that config for a public deployment.
 
@@ -38,7 +38,7 @@ The Sites deployment uses Cloudflare D1, so the Node SQLite backup scripts do no
 - `CLOUDFLARE_API_TOKEN`: a Cloudflare API token that can read and export D1 on the Sites account.
 - `D1_BACKUP_PASSPHRASE`: at least 16 characters (use 32+ random characters) for encryption and decryption.
 
-Without both secrets the workflow stops with a clear setup error. No live D1 backup runs yet because this workspace has no Sites or Cloudflare D1 export access. If you cannot create a Cloudflare token for the Sites account, ask Freebuff Sites for a D1 export or snapshot method, or managed backups, and record the answer in `docs/HANDOFF.md`.
+Without both secrets the workflow stops with a clear setup error. Both secrets are set in the repository, but **remote check (2026-12-31):** manual workflow run `53018694261` failed for both production and preview at the export step. Wrangler authenticated the token to a different Cloudflare account than the Sites account ID `6e5a40dd9362fb315de7ecbaad2ca12b` in `wrangler.d1.jsonc`. The encryption and upload steps were skipped, so no backup artifact exists. Live D1 export is blocked until `CLOUDFLARE_API_TOKEN` can read and export D1 on the Sites account. If you cannot create a token for that account, ask Freebuff Sites for a D1 export or snapshot method, or managed backups, and record the answer in `docs/HANDOFF.md`. The daily 03:15 UTC schedule will keep failing until a valid token exists; use **D1 backup → Run workflow** after replacing the secret.
 
 To decrypt an artifact and verify it:
 
@@ -49,15 +49,17 @@ npm run backup:d1:check -- backup.sql
 
 Store `D1_BACKUP_PASSPHRASE` in the team password manager. Without it the encrypted artifacts cannot be restored. Keep at least 7 daily and 4 weekly copies. To restore a dump into D1, use the Cloudflare D1 restore or import path for that environment (for example D1 Time Travel, or import into a scratch D1 database first), run `npm run verify:deploy -- <url>`, and record the drill in `docs/HANDOFF.md`. Keep schema changes additive so a code rollback does not need a data rollback.
 
-**Local check (2026-12-21):** `npm run backup:d1 -- --local` wrote a mode-600 export; `npm run backup:d1:check` restored it with `integrity_check: ok`, 0 foreign-key violations and 16 tables present (9 seed servers, 1 `site_settings` row). Overwrite and incomplete-dump cases exited 1; encryption round trip matched and a wrong passphrase failed. The remote production and preview commands reached Wrangler's authentication check and asked for `CLOUDFLARE_API_TOKEN`, which is not available in this workspace.
+**Local check (2026-12-21):** `npm run backup:d1 -- --local` wrote a mode-600 export; `npm run backup:d1:check` restored it with `integrity_check: ok`, 0 foreign-key violations and 16 tables present (9 seed servers, 1 `site_settings` row). Overwrite and incomplete-dump cases exited 1; encryption round trip matched and a wrong passphrase failed. The remote production and preview commands reached Wrangler's authentication check and asked for `CLOUDFLARE_API_TOKEN`; the workflow run result is above.
 
 ## Uptime monitoring (Freebuff Sites)
 
 `.github/workflows/uptime.yml` runs every 10 minutes and on manual dispatch. It runs `scripts/uptime-check.ts`, which checks production `GET /api/health` (200 `{"ok":true}`, `no-store`, request id), `/` (200 HTML with `#root`, `no-cache`) and `/api/projects` (200 JSON with projects, `no-store`). Each failed check is retried once. The `/api/projects` request also pumps due Worker background work (email retries, GitHub discovery scans and project stats refreshes) because `/api/health` does not trigger them. Each run makes 3 requests; every 10 minutes is about 13k requests per month, below the Sites limits.
 
-`scripts/uptime-alert.ts` opens one issue titled `Uptime alert: MapleStack production is down`, assigns it to the repository owner, updates the same issue while checks keep failing, and comments on and closes it after a check passes. The workflow also fails the run during an outage. GitHub schedule runs can be delayed and are disabled after 60 days without repository activity; use an external monitor if you need strict paging. The workflow becomes active after it is pushed to the default branch (`main`).
+`scripts/uptime-alert.ts` opens one issue titled `Uptime alert: MapleStack production is down`, assigns it to the repository owner, updates the same issue while checks keep failing, and comments on and closes it after a check passes. The workflow also fails the run during an outage. GitHub schedule runs can be delayed and are disabled after 60 days without repository activity; use an external monitor if you need strict paging.
 
-**Local check (2026-12-21):** `node scripts/uptime-check.ts` passed all 3 checks against production; a missing path failed with exit code 1. The alert script opened, updated, commented on and closed an issue in a local mock GitHub API test. The scheduled workflow has not run yet because it has not been pushed.
+**Local check (2026-12-21):** `node scripts/uptime-check.ts` passed all 3 checks against production; a missing path failed with exit code 1. The alert script opened, updated, commented on and closed an issue in a local mock GitHub API test. A second mock test with GitHub's `state=open` filtering confirmed a passing check with no open issue takes no action.
+
+**Remote check (2026-12-31):** the workflow was pushed to `main` in commit `4563174`. Manual dispatch run `53018692035` passed: the check step passed and the alert step logged `Checks passed and no open alert issue exists.` No issue was created. The 10-minute schedule is now on the default branch; no real outage or live alert issue has been tested yet.
 
 ## Rollback runbook (Freebuff Sites)
 
@@ -67,14 +69,15 @@ Use this when a deploy causes errors or breaks a core flow. A code rollback rede
 
 | Date (UTC) | Commit | Environments | Main assets | Notes |
 | --- | --- | --- | --- | --- |
-| 2026-12-21 | `3668715` | production (`05:12:09Z`), preview (`05:11:21Z`) | `index-JGEuRSv9.js`, `index-FVPyOnFY.css`, `AccountPage-DMHooay0.js` | Last deployed commit. A clean rebuild reproduced these hashes. Later commits (`f9d9855`, `8fdf706`) are not deployed to production. |
+| 2026-12-21 | `3668715` | production (`05:12:09Z`), preview (`18:42:35Z` after rollback drill) | `index-JGEuRSv9.js`, `index-FVPyOnFY.css`, `AccountPage-DMHooay0.js` | Current production and preview build (known good). A clean rebuild reproduced these hashes. Commits after `3668715` are not deployed to production. |
+| 2026-12-31 | `4563174` (preview drill only) | preview new deploy `18:42:12Z`; rolled back to `3668715` at `18:42:35Z` | new `index-9FXMKsUf.js`, `index-D_IamJ52.css`; rollback `index-JGEuRSv9.js`, `index-FVPyOnFY.css` | Rollback drill passed. The new build and the rolled-back build each passed all 6 `verify:deploy` checks. The rollback manifest's request hash matched the original `3668715` preview deploy. Production was not changed. |
 
 Update this table after every production deploy with the commit, deploy times, main asset hashes and any schema change.
 
 ### Steps
 
 1. Stop further deploys and record the failing commit, time, request IDs and exact error. Confirm the site is on the bad build.
-2. Choose the known-good commit from the table. Build it in a clean folder without disturbing the working tree:
+2. Choose the known-good commit from the table. Build it in a clean folder without disturbing the working tree. Run `npm ci` at the repository root first if `node_modules` is missing (for example after a workspace restore):
 
    ```bash
    mkdir -p backups/rollback/known-good
@@ -89,7 +92,7 @@ Update this table after every production deploy with the commit, deploy times, m
 5. If the rollback fails or data is damaged, restore the newest verified D1 backup (once backups are active) or use D1 Time Travel, then repeat the checks. Do not keep deploying forward on a damaged database.
 6. Record the incident and rollback in `docs/HANDOFF.md` and `CHANGELOG.md`. Fix forward on a branch, add a test, and update the known-good table after the next good deploy.
 
-**Verification (2026-12-21):** a clean rebuild of `3668715` reproduced `index-JGEuRSv9.js`, `index-FVPyOnFY.css` and `AccountPage-DMHooay0.js`, matching both environments. `npm run verify:deploy` passed all 6 checks on production and preview (production: 46 projects, 0 listings; preview: 32 projects, 9 listings). The preview rollback drill has not been run in this workspace yet.
+**Verification (2026-12-31):** a clean rebuild of `3668715` reproduced `index-JGEuRSv9.js`, `index-FVPyOnFY.css` and `AccountPage-DMHooay0.js`, matching the production and original preview deploys. `npm run verify:deploy` then passed all 6 checks on production (52 projects, 1 listing) and preview (32 projects, 9 listings). The rollback drill passed on preview: the new `4563174` build deployed at `18:42:12Z` (operation `9ecae626-fc35-4e08-8dff-093a8744891d`) with `index-9FXMKsUf.js` / `index-D_IamJ52.css` and passed 6/6 checks; the `3668715` manifest deployed at `18:42:35Z` (operation `9d86e92c-477d-470b-b655-100209065c87`), restored `index-JGEuRSv9.js` / `index-FVPyOnFY.css` and `AccountPage-DMHooay0.js` (200, immutable), and passed 6/6 checks with preview stats refreshed. The rollback deploy's request hash `6fb714b875b9b43b240059eb45551e85a1f476caec109eb41d1be18b1df88dda` matched the original `3668715` preview deploy. Production stayed at `deployed_at 2026-12-21T05:12:09.700Z` with the same assets and passed 6/6 checks after the drill. A production rollback was not run because production was not changed.
 
 ## Run one app process (Node)
 
